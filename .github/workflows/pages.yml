@@ -5,6 +5,8 @@ name: Pages
 on:
     push:
         branches: [main]
+    pull_request:
+        branches: [main]
     schedule:
         - cron: '17 4 * * *'
     workflow_dispatch:
@@ -13,9 +15,11 @@ permissions:
     contents: read
 
 # One deployment at a time. A running deployment is finished, not cancelled.
+# A pull request has a group of its own, so its run never waits for a deployment
+# and a newer push to the same pull request replaces the older run.
 concurrency:
-    group: pages
-    cancel-in-progress: false
+    group: ${{ github.event_name == 'pull_request' && format('pages-pr-{0}', github.event.pull_request.number) || 'pages' }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
     build:
@@ -42,8 +46,8 @@ jobs:
                   path: dist
 
     deploy:
-        # Pull requests never reach this repository's workflow with a deploy right,
-        # and a manual run on another branch must not publish.
+        # A pull request and a manual run on another branch run the build only and
+        # must not publish.
         if: github.ref == 'refs/heads/main'
         needs: build
         runs-on: ubuntu-latest

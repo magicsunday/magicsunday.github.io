@@ -41,8 +41,12 @@ def fetch_repositories(owner: str, token: str | None) -> list[dict[str, Any]]:
 
 
 def clean_description(text: str) -> str:
-    """Shorten an API description to one plain sentence that fits a card."""
+    """Shorten an API description to one plain sentence that fits a card, empty when nothing is left."""
     first = text.split(" — ")[0].strip()
+
+    if not first:
+        return ""
+
     closing = "" if first.endswith(".") else "."
 
     if len(first) + len(closing) > MAX_DESCRIPTION:
@@ -66,13 +70,13 @@ def select_projects(
         if repository.get("fork") or repository.get("archived") or repository.get("private") or name in hidden:
             continue
 
-        description = config["descriptions"].get(name) or repository.get("description")
+        description = clean_description(config["descriptions"].get(name) or repository.get("description") or "")
         if not description:
             skipped.append(name)
             continue
 
         section = "webtrees" if name.startswith(config["webtreesPrefix"]) else "libraries"
-        cards.append((section, name, clean_description(description)))
+        cards.append((section, name, description))
 
     cards.sort(key=lambda card: (order.get(card[1], len(order)), card[1]))
 

@@ -60,6 +60,14 @@ class SelectProjectsTest(unittest.TestCase):
         self.assertEqual(["kept"], [name for _, name, _ in cards])
         self.assertEqual(["bare"], skipped)
 
+    def test_description_that_cleans_to_nothing_is_skipped_and_reported(self) -> None:
+        repositories = [repository("blank", "   "), repository("tail", " — only the tail"), repository("kept")]
+
+        cards, skipped = build.select_projects(repositories, CONFIG)
+
+        self.assertEqual(["kept"], [name for _, name, _ in cards])
+        self.assertEqual(["blank", "tail"], skipped)
+
 
     def test_prefix_decides_the_section(self) -> None:
         cards, _ = build.select_projects([repository("webtrees-new"), repository("library")], CONFIG)
@@ -101,6 +109,9 @@ class CleanDescriptionTest(unittest.TestCase):
     def test_separator_before_the_cut_is_removed(self) -> None:
         self.assertEqual("a" * 150 + "…", build.clean_description("a" * 150 + ", " + "b" * 30))
 
+    def test_text_that_is_empty_after_cleaning_stays_empty(self) -> None:
+        self.assertEqual("", build.clean_description("   "))
+        self.assertEqual("", build.clean_description(" — only the tail"))
 
 
 class RenderTest(unittest.TestCase):

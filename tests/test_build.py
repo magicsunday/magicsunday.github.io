@@ -1,0 +1,218 @@
+"""Tests for the page build: project selection, ordering, rendering and pagination."""
+from __future__ import annotations
+
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "build.py"
+SPEC = importlib.util.spec_from_file_location("build", SCRIPT)
+assert SPEC is not None and SPEC.loader is not None
+build = importlib.util.module_from_spec(SPEC)
+sys.modules["build"] = build
+SPEC.loader.exec_module(build)
+
+CONFIG = {
+    "owner": "owner",
+    "featured": ["webtrees-fan-chart"],
+    "exclude": [".github"],
+    "webtreesPrefix": "webtrees-",
+    "order": ["webtrees-docker", "zeta"],
+    "descriptions": {"webtrees-docker": "Curated text."},
+}
+
+
+def repository(name: str, description: str | None = "Some text.", **flags: bool) -> dict:
+    return {"name": name, "description": description, "fork": False, "archived": False, "private": False, **flags}
+
+
+class SelectProjectsTest(unittest.TestCase):
+    def names(self, repositories: list[dict]) -> list[str]:
+        return [name for _, name, _ in build.select_projects(repositories, CONFIG)[0]]
+
+    def test_fork_archived_private_excluded_and_featured_are_left_out(self) -> None:
+        repositories = [
+            repository("kept"),
+            repository("forked", fork=True),
+            repository("old", archived=True),
+            repository("hidden", private=True),
+            repository(".github"),
+            repository("webtrees-fan-chart"),
+        ]
+
+        self.assertEqual(["kept"], self.names(repositories))
+
+    def test_curated_description_wins_over_the_api_text(self) -> None:
+        cards, _ = build.select_projects([repository("webtrees-docker", "From the API.")], CONFIG)
+
+        self.assertEqual([("webtrees", "webtrees-docker", "Curated text.")], cards)
+
+    def test_repository_without_any_description_is_skipped_and_reported(self) -> None:
+        cards, skipped = build.select_projects([repository("bare", None), repository("kept")], CONFIG)
+
+        self.assertEqual(["kept"], [name for _, name, _ in cards])
+        self.assertEqual(["bare"], skipped)
+
+    def test_prefix_decides_the_section(self) -> None:
+        cards, _ = build.select_projects([repository("webtrees-new"), repository("library")], CONFIG)
+
+        self.assertEqual({"webtrees-new": "webtrees", "library": "libraries"}, {name: section for section, name, _ in cards})
+
+    def test_configured_order_comes_first_then_alphabetical(self) -> None:
+        repositories = [repository("beta"), repository("zeta"), repository("alpha"), repository("webtrees-docker")]
+
+        self.assertEqual(["webtrees-docker", "zeta", "alpha", "beta"], self.names(repositories))
+
+
+class CleanDescriptionTest(unittest.TestCase):
+    def test_text_after_the_dash_is_dropped_and_a_period_added(self) -> None:
+        self.assertEqual("SVG chart module.", build.clean_description("SVG chart module — interactive D3.js tree"))
+
+    def test_existing_period_is_kept(self) -> None:
+        self.assertEqual("Already done.", build.clean_description("Already done."))
+
+    def test_long_text_is_cut_at_a_word_boundary(self) -> None:
+        cleaned = build.clean_description("word " * 80)
+
+        self.assertLessEqual(len(cleaned), build.MAX_DESCRIPTION)
+        self.assertTrue(cleaned.endswith("…"))
+        self.assertNotIn("wor…", cleaned)
+
+
+class RenderTest(unittest.TestCase):
+    def test_names_and_descriptions_are_escaped(self) -> None:
+        cards = [("libraries", "a<b", 'say "hi" & go.')]
+
+        rendered = build.render_cards(cards, "libraries", "owner")
+
+        self.assertIn("a&lt;b", rendered)
+        self.assertIn("say &quot;hi&quot; &amp; go.", rendered)
+        self.assertNotIn("<b", rendered.replace("<h3>", "").replace("<p>", ""))
+
+    def test_only_the_requested_section_is_rendered(self) -> None:
+        cards = [("webtrees", "one", "One."), ("libraries", "two", "Two.")]
+
+        self.assertIn("one", build.render_cards(cards, "webtrees", "owner"))
+        self.assertNotIn("two", build.render_cards(cards, "webtrees", "owner"))
+
+    def test_page_fills_both_markers(self) -> None:
+        template = "<!-- projects:webtrees -->|<!-- projects:libraries -->"
+        cards = [("webtrees", "one", "One."), ("libraries", "two", "Two.")]
+
+        page = build.render_page(template, cards, "owner")
+
+        self.assertNotIn("projects:", page)
+        self.assertIn("https://github.com/owner/one", page)
+        self.assertIn("https://github.com/owner/two", page)
+
+    def test_missing_or_duplicated_marker_is_an_error(self) -> None:
+        with self.assertRaises(ValueError):
+            build.render_page("<!-- projects:webtrees -->", [], "owner")
+
+        with self.assertRaises(ValueError):
+            build.render_page("<!-- projects:webtrees --><!-- projects:webtrees --><!-- projects:libraries -->", [], "owner")
+
+
+class FetchRepositoriesTest(unittest.TestCase):
+    def response(self, payload: list[dict]) -> mock.MagicMock:
+        handle = mock.MagicMock()
+        handle.__enter__.return_value = io.StringIO(json.dumps(payload))
+
+        return handle
+
+    def test_every_page_is_followed_until_a_short_page(self) -> None:
+        first = [{"name": f"r{index}"} for index in range(100)]
+        second = [{"name": "last"}]
+
+        with mock.patch.object(build.urllib.request, "urlopen", side_effect=[self.response(first), self.response(second)]) as opened:
+            result = build.fetch_repositories("owner", None)
+
+        self.assertEqual(101, len(result))
+        self.assertEqual(2, opened.call_count)
+        self.assertIn("page=2", opened.call_args_list[1].args[0].full_url)
+
+    def test_token_is_sent_only_when_given(self) -> None:
+        with mock.patch.object(build.urllib.request, "urlopen", side_effect=[self.response([]), self.response([])]) as opened:
+            build.fetch_repositories("owner", "secret")
+            build.fetch_repositories("owner", None)
+
+        with_token, without_token = (call.args[0] for call in opened.call_args_list)
+        self.assertEqual("Bearer secret", with_token.get_header("Authorization"))
+        self.assertIsNone(without_token.get_header("Authorization"))
+
+
+class MainTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.root = Path(self.directory.name) / "site"
+        (self.root / "assets").mkdir(parents=True)
+        (self.root / "assets" / "picture.txt").write_text("picture")
+        (self.root / "style.css").write_text("body {}")
+        (self.root / "index.template.html").write_text("<!-- projects:webtrees -->|<!-- projects:libraries -->")
+        config = dict(CONFIG, descriptions={})
+        (self.root / "site.json").write_text(json.dumps(config))
+        self.out = Path(self.directory.name) / "dist"
+
+    def run_main(self, repositories: list[dict], environment: dict | None = None) -> tuple[int, str, mock.MagicMock]:
+        stderr = io.StringIO()
+        with (
+            mock.patch.object(build, "ROOT", self.root),
+            mock.patch.object(build, "fetch_repositories", return_value=repositories) as fetch,
+            mock.patch.object(sys, "argv", ["build.py", "--out", str(self.out)]),
+            mock.patch.dict(os.environ, environment or {}, clear=False),
+            contextlib.redirect_stderr(stderr),
+        ):
+            return build.main(), stderr.getvalue(), fetch
+
+    def test_successful_build_writes_page_stylesheet_and_assets(self) -> None:
+        status, _, _ = self.run_main([repository("alpha"), repository("webtrees-new")])
+
+        self.assertEqual(0, status)
+        page = (self.out / "index.html").read_text()
+        self.assertIn("https://github.com/owner/alpha", page)
+        self.assertIn("https://github.com/owner/webtrees-new", page)
+        self.assertEqual("body {}", (self.out / "style.css").read_text())
+        self.assertEqual("picture", (self.out / "assets" / "picture.txt").read_text())
+
+    def test_a_successful_build_replaces_an_existing_output(self) -> None:
+        self.out.mkdir()
+        (self.out / "stale.html").write_text("stale")
+
+        status, _, _ = self.run_main([repository("kept")])
+
+        self.assertEqual(0, status)
+        self.assertFalse((self.out / "stale.html").exists())
+        self.assertTrue((self.out / "index.html").exists())
+
+    def test_no_cards_fails_and_leaves_an_existing_output_untouched(self) -> None:
+        self.out.mkdir()
+        (self.out / "index.html").write_text("previous")
+
+        status, stderr, _ = self.run_main([])
+
+        self.assertEqual(1, status)
+        self.assertIn("No project cards", stderr)
+        self.assertEqual("previous", (self.out / "index.html").read_text())
+
+    def test_repository_without_description_is_named_on_stderr(self) -> None:
+        status, stderr, _ = self.run_main([repository("bare", None), repository("kept")])
+
+        self.assertEqual(0, status)
+        self.assertIn("Skipped without a description: bare", stderr)
+
+    def test_token_of_the_environment_reaches_the_fetch(self) -> None:
+        _, _, fetch = self.run_main([repository("kept")], {"GITHUB_TOKEN": "secret"})
+
+        fetch.assert_called_once_with("owner", "secret")
+
+
+if __name__ == "__main__":
+    unittest.main()

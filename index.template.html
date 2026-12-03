@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Family history, visualized · Charts and tools for webtrees</title>
+    <meta name="description" content="Open-source chart modules for webtrees and the PHP libraries behind them: fan chart, pedigree chart, descendants chart and a statistics dashboard.">
+    <meta name="color-scheme" content="light dark">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 28A12 12 0 0 1 4 16h8a4 4 0 0 0 8 0h8a12 12 0 0 1-12 12z' fill='%238b5cf6' transform='rotate(180 16 16)'/%3E%3C/svg%3E">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="hero">
+    <picture class="hero__fan" aria-hidden="true">
+        <source media="(prefers-color-scheme: dark)" srcset="assets/fan-dark.svg">
+        <img src="assets/fan-light.svg" alt="" width="1000" height="500">
+    </picture>
+    <div class="wrap hero__text">
+        <p class="eyebrow">Open source</p>
+        <h1>Family history, visualized.</h1>
+        <p class="lead">Interactive charts and open-source tools for webtrees.</p>
+        <p class="actions">
+            <a class="button" href="#charts">See the charts</a>
+            <a class="button button--ghost" href="https://github.com/magicsunday">GitHub</a>
+        </p>
+    </div>
+</header>
+
+<main>
+    <section id="charts" class="wrap">
+        <h2>Charts for webtrees</h2>
+        <p class="section-lead">
+            Interactive SVG charts for <a href="https://www.webtrees.net">webtrees</a>, the free web-based
+            genealogy application, built with D3.js. The fan chart zooms and exports, and the pedigree and
+            descendants charts reach many generations.
+        </p>
+
+        <div class="cards">
+            <a class="card" href="https://github.com/magicsunday/webtrees-fan-chart">
+                <img src="assets/webtrees-fan.png" alt="Ancestor fan chart of a family tree" loading="lazy">
+                <h3>Fan chart</h3>
+                <p>Ancestors as concentric rings. Zoom, export and color the family branches.</p>
+            </a>
+            <a class="card" href="https://github.com/magicsunday/webtrees-pedigree-chart">
+                <img src="assets/webtrees-pedigree.png" alt="Pedigree chart of a family tree" loading="lazy">
+                <h3>Pedigree chart</h3>
+                <p>The classic ancestor tree in several layouts, from a handful to very many generations.</p>
+            </a>
+            <a class="card" href="https://github.com/magicsunday/webtrees-descendants-chart">
+                <img src="assets/webtrees-descendants.png" alt="Descendants chart of a family tree" loading="lazy">
+                <h3>Descendants chart</h3>
+                <p>Everyone who came after a person, with spouses shown next to each branch.</p>
+            </a>
+        </div>
+
+        <a class="feature" href="https://github.com/magicsunday/webtrees-statistics">
+            <img src="assets/webtrees-statistics.png" alt="Statistics dashboard with headline figures and charts" loading="lazy">
+            <div class="feature__text">
+                <h3>Statistics dashboard</h3>
+                <p>
+                    Turns a family tree into a dashboard. Names, life spans, families, places and the health of
+                    the data each get their own tab, with donut, sankey, population pyramid and world map charts.
+                </p>
+            </div>
+        </a>
+
+        <h3 class="install-title">Install</h3>
+        <p>Install with Composer into an existing webtrees site. The README of each module has the details.</p>
+        <pre><code>composer require magicsunday/webtrees-fan-chart --with-dependencies --update-no-dev
+composer require magicsunday/webtrees-pedigree-chart --with-dependencies --update-no-dev
+composer require magicsunday/webtrees-descendants-chart --with-dependencies --update-no-dev
+composer require magicsunday/webtrees-statistics --update-no-dev</code></pre>
+    </section>
+
+    <section class="wrap">
+        <h2>Around the charts</h2>
+        <div class="mini-cards">
+<!-- projects:webtrees -->
+        </div>
+    </section>
+
+    <section class="wrap">
+        <h2>Libraries and tools</h2>
+        <div class="mini-cards">
+<!-- projects:libraries -->
+        </div>
+    </section>
+</main>
+
+<footer class="wrap footer">
+    <p>
+        Based in Leipzig. <a href="https://github.com/magicsunday">github.com/magicsunday</a>
+    </p>
+</footer>
+</body>
+</html>

@@ -41,10 +41,10 @@ def fetch_repositories(owner: str, token: str | None) -> list[dict[str, Any]]:
 
 
 def clean_description(text: str) -> str:
-    """Shorten an API description to one plain sentence that fits a card, empty when nothing is left."""
+    """Shorten an API description to one plain sentence that fits a card, empty when it holds no letter or digit."""
     first = text.split(" — ")[0].strip()
 
-    if not first:
+    if not any(character.isalnum() for character in first):
         return ""
 
     closing = "" if first.endswith((".", "…")) else "."

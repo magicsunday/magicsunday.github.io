@@ -120,6 +120,11 @@ class CleanDescriptionTest(unittest.TestCase):
         self.assertEqual("", build.clean_description("   "))
         self.assertEqual("", build.clean_description(" — only the tail"))
 
+    def test_text_without_a_letter_or_digit_stays_empty(self) -> None:
+        for text in (".", " . ", "…", ",,,", "- - -"):
+            with self.subTest(text=text):
+                self.assertEqual("", build.clean_description(text))
+
 
 class RenderTest(unittest.TestCase):
     def test_names_and_descriptions_are_escaped(self) -> None:

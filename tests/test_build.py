@@ -268,7 +268,7 @@ class MainTest(unittest.TestCase):
         status, stderr, _ = self.run_main([repository("bare", None), repository("kept")])
 
         self.assertEqual(0, status)
-        self.assertIn("Skipped without a description: bare", stderr)
+        self.assertIn("Skipped without a usable description: bare", stderr)
 
     def test_token_of_the_environment_reaches_the_fetch(self) -> None:
         _, _, fetch = self.run_main([repository("kept")], {"GITHUB_TOKEN": "secret"})

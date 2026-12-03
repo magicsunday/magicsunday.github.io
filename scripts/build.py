@@ -58,7 +58,7 @@ def clean_description(text: str) -> str:
 def select_projects(
     repositories: list[dict[str, Any]], config: dict[str, Any]
 ) -> tuple[list[tuple[str, str, str]], list[str]]:
-    """Return the (section, name, description) cards in display order and the names skipped for lack of a description."""
+    """Return the (section, name, description) cards in display order and the names skipped for lack of a usable description."""
     hidden = set(config["exclude"]) | set(config["featured"])
     order = {name: index for index, name in enumerate(config["order"])}
     cards: list[tuple[str, str, str]] = []
@@ -120,7 +120,7 @@ def main() -> int:
         return 1
 
     for name in skipped:
-        print(f"Skipped without a description: {name}", file=sys.stderr)
+        print(f"Skipped without a usable description: {name}", file=sys.stderr)
 
     page = render_page((ROOT / "index.template.html").read_text(), cards, config["owner"])
 

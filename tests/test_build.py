@@ -60,6 +60,7 @@ class SelectProjectsTest(unittest.TestCase):
         self.assertEqual(["kept"], [name for _, name, _ in cards])
         self.assertEqual(["bare"], skipped)
 
+
     def test_prefix_decides_the_section(self) -> None:
         cards, _ = build.select_projects([repository("webtrees-new"), repository("library")], CONFIG)
 
@@ -79,11 +80,27 @@ class CleanDescriptionTest(unittest.TestCase):
         self.assertEqual("Already done.", build.clean_description("Already done."))
 
     def test_long_text_is_cut_at_a_word_boundary(self) -> None:
-        cleaned = build.clean_description("word " * 80)
+        cleaned = build.clean_description("abcdefgh " * 25)
 
-        self.assertLessEqual(len(cleaned), build.MAX_DESCRIPTION)
+        self.assertEqual(("abcdefgh " * 17).rstrip() + "…", cleaned)
+
+    def test_text_at_the_limit_without_a_period_is_cut_to_fit_the_period(self) -> None:
+        cleaned = build.clean_description("x" * build.MAX_DESCRIPTION)
+
+        self.assertEqual(build.MAX_DESCRIPTION, len(cleaned))
         self.assertTrue(cleaned.endswith("…"))
-        self.assertNotIn("wor…", cleaned)
+
+    def test_text_one_below_the_limit_gets_its_period(self) -> None:
+        self.assertEqual("x" * (build.MAX_DESCRIPTION - 1) + ".", build.clean_description("x" * (build.MAX_DESCRIPTION - 1)))
+
+    def test_text_at_the_limit_with_a_period_is_kept(self) -> None:
+        text = "x" * (build.MAX_DESCRIPTION - 1) + "."
+
+        self.assertEqual(text, build.clean_description(text))
+
+    def test_separator_before_the_cut_is_removed(self) -> None:
+        self.assertEqual("a" * 150 + "…", build.clean_description("a" * 150 + ", " + "b" * 30))
+
 
 
 class RenderTest(unittest.TestCase):
@@ -112,6 +129,7 @@ class RenderTest(unittest.TestCase):
         self.assertIn("https://github.com/owner/one", page)
         self.assertIn("https://github.com/owner/two", page)
 
+
     def test_missing_or_duplicated_marker_is_an_error(self) -> None:
         with self.assertRaises(ValueError):
             build.render_page("<!-- projects:webtrees -->", [], "owner")
@@ -137,6 +155,8 @@ class FetchRepositoriesTest(unittest.TestCase):
         self.assertEqual(101, len(result))
         self.assertEqual(2, opened.call_count)
         self.assertIn("page=2", opened.call_args_list[1].args[0].full_url)
+
+
 
     def test_token_is_sent_only_when_given(self) -> None:
         with mock.patch.object(build.urllib.request, "urlopen", side_effect=[self.response([]), self.response([])]) as opened:

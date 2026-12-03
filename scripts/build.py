@@ -43,11 +43,12 @@ def fetch_repositories(owner: str, token: str | None) -> list[dict[str, Any]]:
 def clean_description(text: str) -> str:
     """Shorten an API description to one plain sentence that fits a card."""
     first = text.split(" — ")[0].strip()
+    closing = "" if first.endswith(".") else "."
 
-    if len(first) > MAX_DESCRIPTION:
-        first = first[: MAX_DESCRIPTION - 1].rsplit(" ", 1)[0].rstrip(",;:") + "…"
+    if len(first) + len(closing) > MAX_DESCRIPTION:
+        return first[: MAX_DESCRIPTION - 1].rsplit(" ", 1)[0].rstrip(",;:") + "…"
 
-    return first if first.endswith((".", "…")) else first + "."
+    return first + closing
 
 
 def select_projects(

@@ -68,6 +68,10 @@ class SelectProjectsTest(unittest.TestCase):
         self.assertEqual(["kept"], [name for _, name, _ in cards])
         self.assertEqual(["blank", "tail"], skipped)
 
+    def test_skipped_names_are_sorted(self) -> None:
+        _, skipped = build.select_projects([repository("zed", None), repository("abe", None)], CONFIG)
+
+        self.assertEqual(["abe", "zed"], skipped)
 
     def test_prefix_decides_the_section(self) -> None:
         cards, _ = build.select_projects([repository("webtrees-new"), repository("library")], CONFIG)
@@ -140,6 +144,12 @@ class RenderTest(unittest.TestCase):
         self.assertIn("https://github.com/owner/one", page)
         self.assertIn("https://github.com/owner/two", page)
 
+    def test_real_template_holds_one_marker_per_section(self) -> None:
+        template = (SCRIPT.parent.parent / "index.template.html").read_text(encoding="utf-8")
+
+        page = build.render_page(template, [], "owner")
+
+        self.assertNotIn("projects:", page)
 
     def test_missing_or_duplicated_marker_is_an_error(self) -> None:
         with self.assertRaises(ValueError):
@@ -167,7 +177,20 @@ class FetchRepositoriesTest(unittest.TestCase):
         self.assertEqual(2, opened.call_count)
         self.assertIn("page=2", opened.call_args_list[1].args[0].full_url)
 
+    def test_a_page_below_the_page_size_ends_the_listing(self) -> None:
+        page = [{"name": f"r{index}"} for index in range(99)]
 
+        with mock.patch.object(build.urllib.request, "urlopen", side_effect=[self.response(page)]) as opened:
+            result = build.fetch_repositories("owner", None)
+
+        self.assertEqual(99, len(result))
+        self.assertEqual(1, opened.call_count)
+
+    def test_only_owned_repositories_are_requested(self) -> None:
+        with mock.patch.object(build.urllib.request, "urlopen", side_effect=[self.response([])]) as opened:
+            build.fetch_repositories("owner", None)
+
+        self.assertIn("/users/owner/repos?type=owner", opened.call_args_list[0].args[0].full_url)
 
     def test_token_is_sent_only_when_given(self) -> None:
         with mock.patch.object(build.urllib.request, "urlopen", side_effect=[self.response([]), self.response([])]) as opened:

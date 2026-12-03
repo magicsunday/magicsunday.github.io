@@ -41,19 +41,24 @@ def fetch_repositories(owner: str, token: str | None) -> list[dict[str, Any]]:
 
 
 def clean_description(text: str) -> str:
-    """Shorten an API description to one plain sentence that fits a card."""
+    """Shorten an API description to one plain sentence that fits a card, empty when it holds no letter or digit."""
     first = text.split(" — ")[0].strip()
 
-    if len(first) > MAX_DESCRIPTION:
-        first = first[: MAX_DESCRIPTION - 1].rsplit(" ", 1)[0].rstrip(",;:") + "…"
+    if not any(character.isalnum() for character in first):
+        return ""
 
-    return first if first.endswith((".", "…")) else first + "."
+    closing = "" if first.endswith((".", "…")) else "."
+
+    if len(first) + len(closing) > MAX_DESCRIPTION:
+        return first[: MAX_DESCRIPTION - 1].rsplit(" ", 1)[0].rstrip(",;:") + "…"
+
+    return first + closing
 
 
 def select_projects(
     repositories: list[dict[str, Any]], config: dict[str, Any]
 ) -> tuple[list[tuple[str, str, str]], list[str]]:
-    """Return the (section, name, description) cards in display order and the names skipped for lack of a description."""
+    """Return the (section, name, description) cards in display order and the names skipped for lack of a usable description."""
     hidden = set(config["exclude"]) | set(config["featured"])
     order = {name: index for index, name in enumerate(config["order"])}
     cards: list[tuple[str, str, str]] = []
@@ -65,13 +70,13 @@ def select_projects(
         if repository.get("fork") or repository.get("archived") or repository.get("private") or name in hidden:
             continue
 
-        description = config["descriptions"].get(name) or repository.get("description")
+        description = clean_description(config["descriptions"].get(name) or repository.get("description") or "")
         if not description:
             skipped.append(name)
             continue
 
         section = "webtrees" if name.startswith(config["webtreesPrefix"]) else "libraries"
-        cards.append((section, name, clean_description(description)))
+        cards.append((section, name, description))
 
     cards.sort(key=lambda card: (order.get(card[1], len(order)), card[1]))
 
@@ -115,7 +120,7 @@ def main() -> int:
         return 1
 
     for name in skipped:
-        print(f"Skipped without a description: {name}", file=sys.stderr)
+        print(f"Skipped without a usable description: {name}", file=sys.stderr)
 
     page = render_page((ROOT / "index.template.html").read_text(), cards, config["owner"])
 

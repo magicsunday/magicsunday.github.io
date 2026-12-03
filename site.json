@@ -1,0 +1,43 @@
+{
+    "owner": "magicsunday",
+    "featured": [
+        "webtrees-fan-chart",
+        "webtrees-pedigree-chart",
+        "webtrees-descendants-chart",
+        "webtrees-statistics"
+    ],
+    "exclude": [
+        ".github",
+        "coderabbit",
+        "coding-standard",
+        "magicsunday",
+        "magicsunday.github.io"
+    ],
+    "webtreesPrefix": "webtrees-",
+    "order": [
+        "webtrees-docker",
+        "webtrees-obituary-matcher",
+        "webtrees-chart-lib",
+        "webtrees-module-base",
+        "webtrees-module-installer-plugin",
+        "gedcom-parser",
+        "imagemeta",
+        "photo-renamer",
+        "jsonmapper",
+        "xmlmapper",
+        "typo3-migration-analyzer"
+    ],
+    "descriptions": {
+        "webtrees-docker": "Self-host webtrees with one command. A wizard generates the Docker stack.",
+        "webtrees-obituary-matcher": "Suggests missing death dates by scoring people against public obituary notices, with an explanation for every match.",
+        "webtrees-chart-lib": "The shared D3 chart library behind the modules.",
+        "webtrees-module-base": "Shared PHP base classes for date, name, image and place handling.",
+        "webtrees-module-installer-plugin": "Composer plugin that places webtrees modules where they belong.",
+        "gedcom-parser": "Streaming GEDCOM 5.5.1 and 7.0 parser with a fully typed model.",
+        "imagemeta": "Read-only EXIF, XMP, IPTC and QuickTime metadata for photos and videos.",
+        "photo-renamer": "Renames and deduplicates photos by metadata and perceptual hash.",
+        "jsonmapper": "Maps JSON to typed PHP objects.",
+        "xmlmapper": "Maps PHP objects to XML.",
+        "typo3-migration-analyzer": "Generates missing TYPO3 Extension Scanner matcher configs."
+    }
+}

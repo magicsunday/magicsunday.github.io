@@ -113,6 +113,9 @@ class CleanDescriptionTest(unittest.TestCase):
     def test_separator_before_the_cut_is_removed(self) -> None:
         self.assertEqual("a" * 150 + "…", build.clean_description("a" * 150 + ", " + "b" * 30))
 
+    def test_text_that_ends_with_an_ellipsis_is_kept(self) -> None:
+        self.assertEqual("Wait for it…", build.clean_description("Wait for it…"))
+
     def test_text_that_is_empty_after_cleaning_stays_empty(self) -> None:
         self.assertEqual("", build.clean_description("   "))
         self.assertEqual("", build.clean_description(" — only the tail"))

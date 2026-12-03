@@ -47,7 +47,7 @@ def clean_description(text: str) -> str:
     if not first:
         return ""
 
-    closing = "" if first.endswith(".") else "."
+    closing = "" if first.endswith((".", "…")) else "."
 
     if len(first) + len(closing) > MAX_DESCRIPTION:
         return first[: MAX_DESCRIPTION - 1].rsplit(" ", 1)[0].rstrip(",;:") + "…"

@@ -1,0 +1,61 @@
+name: Pages
+
+# The project cards are rendered from the public repositories of the account, so
+# the site is rebuilt every day and a new repository shows up without an edit here.
+on:
+    push:
+        branches: [main]
+    schedule:
+        - cron: '17 4 * * *'
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+# One deployment at a time. A running deployment is finished, not cancelled.
+concurrency:
+    group: pages
+    cancel-in-progress: false
+
+jobs:
+    build:
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+
+        steps:
+            - name: Check out the repository
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: Run the tests
+              run: python3 -m unittest discover -s tests
+
+            - name: Build the site
+              env:
+                  GITHUB_TOKEN: ${{ github.token }}
+              run: python3 scripts/build.py --out dist
+
+            - name: Upload the site
+              uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+              with:
+                  path: dist
+
+    deploy:
+        # Pull requests never reach this repository's workflow with a deploy right,
+        # and a manual run on another branch must not publish.
+        if: github.ref == 'refs/heads/main'
+        needs: build
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        permissions:
+            pages: write
+            id-token: write
+        environment:
+            name: github-pages
+            url: ${{ steps.deployment.outputs.page_url }}
+
+        steps:
+            - name: Deploy to GitHub Pages
+              id: deployment
+              uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

@@ -98,9 +98,13 @@ def api_list(path: str, token: str | None) -> list[dict[str, Any]]:
 def parse_contribution_graph(markup: str) -> Calendar:
     """Read the header total and the daily counts out of the public contribution graph markup."""
     cells = {}
-    for tag in re.finditer(r'<[a-z-]+\b[^<>]*\bdata-date="[^"]*"[^<>]*>', markup):
-        day = re.search(r'\bdata-date="([0-9-]+)"', tag.group(0))
-        cell_id = re.search(r'(?<![\w-])id="([^"]+)"', tag.group(0))
+    for tag in re.finditer(r"<[a-z-]+\b([^<>]*)>", markup):
+        attributes = tag.group(1)
+        if re.search(r"(?<![\w-])data-date=", attributes) is None:
+            continue
+
+        day = re.search(r'(?<![\w-])data-date="([0-9-]+)"', attributes)
+        cell_id = re.search(r'(?<![\w-])id="([^"]+)"', attributes)
 
         # A cell that carries a date but no readable date or id would leave a hole in the year.
         if day is None or cell_id is None:
@@ -108,7 +112,13 @@ def parse_contribution_graph(markup: str) -> Calendar:
 
         cells[cell_id.group(1)] = day.group(1)
 
-    tips ={match.group(1): match.group(2) for match in re.finditer(r'<tool-tip[^>]*for="([^"]+)"[^>]*>([^<]*)<', markup)}
+    # Every tag is cut out once and its attributes are searched alone, so broken markup cannot make the scan grow faster than its length.
+    tips = {}
+    for tip in re.finditer(r"<tool-tip\b([^<>]*)>([^<]*)<", markup):
+        target = re.search(r'(?<![\w-])for="([^"]+)"', tip.group(1))
+        if target is not None:
+            tips[target.group(1)] = tip.group(2)
+
     header = re.search(r"([\d,]+)\s+contributions\s+in the last year", markup)
 
     if header is None or len(cells) < MIN_GRAPH_DAYS:

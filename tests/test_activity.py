@@ -73,13 +73,23 @@ class ParseContributionGraphTest(unittest.TestCase):
         self.assertNotEqual(markup, decoy)
         self.assertEqual(5, dict(activity.parse_contribution_graph(decoy).days)[day])
 
-    def test_many_unterminated_tags_do_not_stall_the_parser(self) -> None:
-        started = time.monotonic()
+    def test_broken_markup_does_not_stall_the_parser(self) -> None:
+        repeats = 20000
+        shapes = {
+            "tag openers": "<a " * repeats,
+            "tooltip openers": "<tool-tip " * repeats,
+            "one tag with many dates": "<a " + 'data-date="1" ' * repeats,
+            "one tooltip with many targets": "<tool-tip " + 'for="x" ' * repeats,
+        }
 
-        with self.assertRaises(RuntimeError):
-            activity.parse_contribution_graph("<a " * 20000)
+        for name, markup in shapes.items():
+            with self.subTest(shape=name):
+                started = time.monotonic()
 
-        self.assertLess(time.monotonic() - started, 5)
+                with self.assertRaises(RuntimeError):
+                    activity.parse_contribution_graph(markup)
+
+                self.assertLess(time.monotonic() - started, 5)
 
     def test_missing_header_is_an_error_and_not_a_zero(self) -> None:
         with self.assertRaises(RuntimeError):

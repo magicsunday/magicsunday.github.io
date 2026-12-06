@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 import unittest
 import urllib.error
 import xml.dom.minidom
@@ -71,6 +72,14 @@ class ParseContributionGraphTest(unittest.TestCase):
 
         self.assertNotEqual(markup, decoy)
         self.assertEqual(5, dict(activity.parse_contribution_graph(decoy).days)[day])
+
+    def test_many_unterminated_tags_do_not_stall_the_parser(self) -> None:
+        started = time.monotonic()
+
+        with self.assertRaises(RuntimeError):
+            activity.parse_contribution_graph("<a " * 20000)
+
+        self.assertLess(time.monotonic() - started, 5)
 
     def test_missing_header_is_an_error_and_not_a_zero(self) -> None:
         with self.assertRaises(RuntimeError):

@@ -98,7 +98,7 @@ def api_list(path: str, token: str | None) -> list[dict[str, Any]]:
 def parse_contribution_graph(markup: str) -> Calendar:
     """Read the header total and the daily counts out of the public contribution graph markup."""
     cells = {}
-    for tag in re.finditer(r'<[a-z-]+\b[^>]*\bdata-date="[^"]*"[^>]*>', markup):
+    for tag in re.finditer(r'<[a-z-]+\b[^<>]*\bdata-date="[^"]*"[^<>]*>', markup):
         day = re.search(r'\bdata-date="([0-9-]+)"', tag.group(0))
         cell_id = re.search(r'(?<![\w-])id="([^"]+)"', tag.group(0))
 

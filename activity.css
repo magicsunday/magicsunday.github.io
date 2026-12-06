@@ -1,0 +1,170 @@
+/* The activity page. The charts are inline SVG and take their colours from the variables of style.css. */
+
+.hero--compact {
+    padding: 56px 0 28px;
+}
+
+.hero--compact h1 {
+    max-width: none;
+    margin-bottom: 0.6rem;
+}
+
+.hero--compact .lead {
+    max-width: 40rem;
+}
+
+.hint {
+    margin: 0.2rem 0 1rem;
+    color: var(--muted);
+    font-size: 0.95rem;
+}
+
+.facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+    gap: 1rem;
+}
+
+.fact {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    padding: 1.1rem 1.2rem;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--surface);
+    box-shadow: var(--shadow);
+}
+
+.fact b {
+    color: var(--accent);
+    font-size: 1.9rem;
+    line-height: 1.15;
+    font-variant-numeric: tabular-nums;
+}
+
+.fact span {
+    color: var(--muted);
+    font-size: 0.92rem;
+}
+
+.panel {
+    padding: 1.6rem 1.7rem;
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    background: var(--surface);
+    box-shadow: var(--shadow);
+}
+
+.panel--scroll {
+    overflow-x: auto;
+}
+
+.chart {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+}
+
+.chart--heatmap {
+    min-width: 760px;
+}
+
+.chart text {
+    fill: var(--muted);
+    font: 12px var(--font);
+}
+
+.chart .value {
+    fill: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.chart .label {
+    fill: var(--text);
+    font-size: 13px;
+}
+
+.chart .slab-label {
+    fill: var(--text);
+    font-size: 13px;
+    font-weight: 500;
+}
+
+.chart .shadow {
+    fill: color-mix(in srgb, var(--text) 14%, transparent);
+}
+
+.chart .slab {
+    stroke: var(--line);
+}
+
+.chart .glass {
+    fill: color-mix(in srgb, var(--text) 5%, transparent);
+    stroke: var(--line);
+    stroke-width: 1.5;
+}
+
+.chart .glass-rim {
+    fill: color-mix(in srgb, var(--text) 4%, transparent);
+    stroke: var(--line);
+    stroke-width: 1.5;
+}
+
+.chart .gloss {
+    fill: #fff;
+    opacity: 0.22;
+}
+
+.chart--timeline g:hover,
+.chart--tubes g:hover,
+.chart--repositories g:hover {
+    filter: brightness(1.1);
+}
+
+.chart--heatmap rect:hover {
+    opacity: 0.75;
+}
+
+.l0 {
+    fill: color-mix(in srgb, var(--line) 80%, var(--surface));
+}
+
+.l1 {
+    fill: color-mix(in srgb, var(--accent) 24%, var(--surface));
+}
+
+.l2 {
+    fill: color-mix(in srgb, var(--accent) 48%, var(--surface));
+}
+
+.l3 {
+    fill: color-mix(in srgb, var(--accent) 74%, var(--surface));
+}
+
+.l4 {
+    fill: var(--accent);
+}
+
+.dot {
+    display: inline-block;
+    width: 0.75rem;
+    height: 0.75rem;
+    margin: 0 0.4rem 0 0.9rem;
+    border-radius: 50%;
+    vertical-align: -1px;
+}
+
+.dot:first-child {
+    margin-left: 0;
+}
+
+.dot--module {
+    background: var(--accent);
+}
+
+.dot--library {
+    background: #14b8a6;
+}

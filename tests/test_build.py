@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import contextlib
-import importlib.util
 import io
 import json
 import os
@@ -12,12 +11,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "build.py"
-SPEC = importlib.util.spec_from_file_location("build", SCRIPT)
-assert SPEC is not None and SPEC.loader is not None
-build = importlib.util.module_from_spec(SPEC)
-sys.modules["build"] = build
-SPEC.loader.exec_module(build)
+import pages_testing as support
+
+build = support.load("build")
 
 CONFIG = {
     "owner": "owner",
@@ -153,7 +149,7 @@ class RenderTest(unittest.TestCase):
         self.assertIn("https://github.com/owner/two", page)
 
     def test_real_template_holds_one_marker_per_section(self) -> None:
-        template = (SCRIPT.parent.parent / "index.template.html").read_text(encoding="utf-8")
+        template = (support.SCRIPTS.parent / "index.template.html").read_text(encoding="utf-8")
 
         page = build.render_page(template, [], "owner")
 
@@ -219,15 +215,22 @@ class MainTest(unittest.TestCase):
         (self.root / "assets" / "picture.txt").write_text("picture")
         (self.root / "style.css").write_text("body {}")
         (self.root / "index.template.html").write_text("<!-- projects:webtrees -->|<!-- projects:libraries -->")
+        (self.root / "activity.css").write_text("p {}")
+        (self.root / "activity.template.html").write_text(
+            "|".join(f"<!-- activity:{name} -->" for name in ("total", "updated", "facts", "heatmap", "monthly", "languages", "repositories"))
+        )
         config = dict(CONFIG, descriptions={})
         (self.root / "site.json").write_text(json.dumps(config))
         self.out = Path(self.directory.name) / "dist"
 
-    def run_main(self, repositories: list[dict], environment: dict | None = None) -> tuple[int, str, mock.MagicMock]:
+    def run_main(
+        self, repositories: list[dict], environment: dict | None = None, activity: mock.MagicMock | None = None
+    ) -> tuple[int, str, mock.MagicMock]:
         stderr = io.StringIO()
         with (
             mock.patch.object(build, "ROOT", self.root),
             mock.patch.object(build, "fetch_repositories", return_value=repositories) as fetch,
+            mock.patch.object(build, "collect_activity", activity or mock.MagicMock(return_value=support.sample_activity())),
             mock.patch.object(sys, "argv", ["build.py", "--out", str(self.out)]),
             mock.patch.dict(os.environ, environment or {}, clear=False),
             contextlib.redirect_stderr(stderr),
@@ -269,6 +272,34 @@ class MainTest(unittest.TestCase):
 
         self.assertEqual(0, status)
         self.assertIn("Skipped without a usable description: bare", stderr)
+
+    def test_build_writes_the_activity_page_and_its_stylesheet(self) -> None:
+        status, _, _ = self.run_main([repository("kept")])
+
+        self.assertEqual(0, status)
+        page = (self.out / "activity" / "index.html").read_text()
+        self.assertTrue(page.startswith(f"{support.sample_activity().calendar.total:,}|"))
+        self.assertNotIn("<!-- activity:", page)
+        self.assertEqual("p {}", (self.out / "activity.css").read_text())
+
+    def test_unreadable_activity_fails_and_leaves_an_existing_output_untouched(self) -> None:
+        self.out.mkdir()
+        (self.out / "index.html").write_text("previous")
+
+        status, stderr, _ = self.run_main([repository("kept")], activity=mock.MagicMock(side_effect=RuntimeError("markup changed")))
+
+        self.assertEqual(1, status)
+        self.assertIn("Could not collect the activity: markup changed", stderr)
+        self.assertEqual("previous", (self.out / "index.html").read_text())
+        self.assertFalse((self.out / "activity").exists())
+
+    def test_activity_is_collected_for_the_owner_with_the_repositories_the_config_and_the_token(self) -> None:
+        listed = [repository("kept")]
+        collected = mock.MagicMock(return_value=support.sample_activity())
+
+        self.run_main(listed, {"GITHUB_TOKEN": "secret"}, collected)
+
+        collected.assert_called_once_with("owner", listed, dict(CONFIG, descriptions={}), "secret")
 
     def test_token_of_the_environment_reaches_the_fetch(self) -> None:
         _, _, fetch = self.run_main([repository("kept")], {"GITHUB_TOKEN": "secret"})

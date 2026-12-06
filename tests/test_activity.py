@@ -74,12 +74,16 @@ class ParseContributionGraphTest(unittest.TestCase):
         self.assertEqual(5, dict(activity.parse_contribution_graph(decoy).days)[day])
 
     def test_broken_markup_does_not_stall_the_parser(self) -> None:
-        repeats = 20000
+        repeats = 60000
         shapes = {
             "tag openers": "<a " * repeats,
             "tooltip openers": "<tool-tip " * repeats,
-            "one tag with many dates": "<a " + 'data-date="1" ' * repeats,
-            "one tooltip with many targets": "<tool-tip " + 'for="x" ' * repeats,
+            "unterminated tag with many dates": "<a " + 'data-date="1" ' * repeats,
+            "closed tag with many dates": "<a " + 'data-date="1" ' * repeats + ">",
+            "unterminated tooltip with many targets": "<tool-tip " + 'for="x" ' * repeats,
+            "closed tooltip with many targets": "<tool-tip " + 'for="x" ' * repeats + ">",
+            "hyphenated tag name": "<" + "a-" * repeats,
+            "digits and commas": "1," * repeats,
         }
 
         for name, markup in shapes.items():

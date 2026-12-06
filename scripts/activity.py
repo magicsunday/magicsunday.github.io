@@ -355,7 +355,7 @@ def render_languages(languages: dict[str, int]) -> str:
 
 
 def render_repositories(repositories: list[Repository]) -> str:
-    """Commits per repository as horizontal cylinders, webtrees modules apart from the other projects."""
+    """Commits per repository as horizontal cylinders, webtrees projects apart from the other projects."""
     shown = sorted(repositories, key=lambda repository: -repository.commits)[:REPOSITORIES_SHOWN]
     most = max((repository.commits for repository in shown), default=0) or 1
     x0, longest, pitch, body = 250, 560, 40, 22

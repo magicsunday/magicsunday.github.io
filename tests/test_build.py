@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 import urllib.error
+import urllib.request
 from pathlib import Path
 from unittest import mock
 
@@ -175,7 +176,7 @@ class FetchRepositoriesTest(unittest.TestCase):
         first = [{"name": f"r{index}"} for index in range(100)]
         second = [{"name": "last"}]
 
-        with mock.patch.object(build.urllib.request, "urlopen", side_effect=[self.response(first), self.response(second)]) as opened:
+        with mock.patch.object(urllib.request, "urlopen", side_effect=[self.response(first), self.response(second)]) as opened:
             result = build.fetch_repositories("owner", None)
 
         self.assertEqual(101, len(result))
@@ -185,20 +186,20 @@ class FetchRepositoriesTest(unittest.TestCase):
     def test_a_page_below_the_page_size_ends_the_listing(self) -> None:
         page = [{"name": f"r{index}"} for index in range(99)]
 
-        with mock.patch.object(build.urllib.request, "urlopen", side_effect=[self.response(page)]) as opened:
+        with mock.patch.object(urllib.request, "urlopen", side_effect=[self.response(page)]) as opened:
             result = build.fetch_repositories("owner", None)
 
         self.assertEqual(99, len(result))
         self.assertEqual(1, opened.call_count)
 
     def test_only_owned_repositories_are_requested(self) -> None:
-        with mock.patch.object(build.urllib.request, "urlopen", side_effect=[self.response([])]) as opened:
+        with mock.patch.object(urllib.request, "urlopen", side_effect=[self.response([])]) as opened:
             build.fetch_repositories("owner", None)
 
         self.assertIn("/users/owner/repos?type=owner", opened.call_args_list[0].args[0].full_url)
 
     def test_token_is_sent_only_when_given(self) -> None:
-        with mock.patch.object(build.urllib.request, "urlopen", side_effect=[self.response([]), self.response([])]) as opened:
+        with mock.patch.object(urllib.request, "urlopen", side_effect=[self.response([]), self.response([])]) as opened:
             build.fetch_repositories("owner", "secret")
             build.fetch_repositories("owner", None)
 

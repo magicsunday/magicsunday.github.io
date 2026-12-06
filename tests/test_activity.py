@@ -14,7 +14,7 @@ import pages_testing as support
 
 activity = support.activity
 FIRST_SUNDAY = support.FIRST_SUNDAY
-CONFIG = {"exclude": [".github", "excluded"], "webtreesPrefix": "webtrees-"}
+CONFIG = {"exclude": [".github", "excluded"], "featured": ["webtrees-fan-chart"], "webtreesPrefix": "webtrees-"}
 
 
 def repository(name: str, **fields: Any) -> dict[str, Any]:
@@ -72,6 +72,15 @@ class SelectRepositoriesTest(unittest.TestCase):
         ]
 
         self.assertEqual(["alpha", "zeta"], [item["name"] for item in activity.select_repositories(repositories, CONFIG)])
+
+
+class FeaturedRepositoriesTest(unittest.TestCase):
+    def test_featured_repositories_are_counted_although_the_cards_hide_them(self) -> None:
+        listed = [repository("webtrees-fan-chart"), repository("plain")]
+
+        names = [item["name"] for item in activity.select_repositories(listed, CONFIG)]
+
+        self.assertEqual(["plain", "webtrees-fan-chart"], names)
 
 
 class LanguageSharesTest(unittest.TestCase):

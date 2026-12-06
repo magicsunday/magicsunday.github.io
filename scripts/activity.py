@@ -164,7 +164,7 @@ def collect(owner: str, repositories: list[dict[str, Any]], config: dict[str, An
         for language, size in (api_get(f"/repos/{owner}/{name}/languages", token) or {}).items():
             languages[language] += size
 
-        contributors = api_list(f"/repos/{owner}/{name}/contributors", token)
+        contributors = api_list(f"/repos/{owner}/{name}/contributors?anon=1", token)
         charted.append(
             Repository(
                 name,

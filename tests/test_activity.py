@@ -325,8 +325,8 @@ class CollectTest(unittest.TestCase):
     def test_collect_sums_languages_commits_and_pages_and_reads_stars_and_downloads(self) -> None:
         pages = {
             "/languages": json.dumps({"PHP": 10}).encode(),
-            "/contributors?per_page=100&page=1": json.dumps([{"contributions": 1}] * 100).encode(),
-            "/contributors?per_page=100&page=2": json.dumps([{"contributions": 1}]).encode(),
+            "/contributors?anon=1&per_page=100&page=1": json.dumps([{"contributions": 1}] * 100).encode(),
+            "/contributors?anon=1&per_page=100&page=2": json.dumps([{"contributions": 1}]).encode(),
             "packagist.org": self.packagist(1234),
             "/contributions": support.graph_markup({}, total=7).encode(),
         }
@@ -341,7 +341,7 @@ class CollectTest(unittest.TestCase):
             (item.name, item.kind, item.stars, item.commits, item.downloads) for item in data.repositories
         ])
         self.assertEqual(7, data.calendar.total)
-        self.assertTrue(any("/contributors?per_page=100&page=2" in url for url, _ in requested))
+        self.assertTrue(any("/contributors?anon=1&per_page=100&page=2" in url for url, _ in requested))
 
     def test_only_a_leading_prefix_makes_a_module(self) -> None:
         get, _ = self.fake_http({"/languages": b"{}", "/contributors": b"[]", "packagist.org": self.not_found(), "/contributions": support.graph_markup({}, total=0).encode()})
@@ -390,6 +390,20 @@ class CollectTest(unittest.TestCase):
         self.assertEqual(2, len(other))
         self.assertTrue(all("Authorization" not in headers for headers in other))
 
+
+    def test_the_commit_total_includes_contributors_without_a_github_account(self) -> None:
+        get, requested = self.fake_http({
+            "/languages": b"{}",
+            "/contributors": json.dumps([{"contributions": 5}, {"type": "Anonymous", "contributions": 2}]).encode(),
+            "packagist.org": self.not_found(),
+            "/contributions": support.graph_markup({}, total=0).encode(),
+        })
+
+        with mock.patch.object(activity, "http_get", get):
+            result = activity.collect("someone", [repository("one")], CONFIG, None)
+
+        self.assertEqual(7, result.repositories[0].commits)
+        self.assertTrue(all("anon=1" in url for url, _ in requested if "/contributors" in url))
 
     def test_without_a_token_no_call_carries_an_authorization_header(self) -> None:
         get, requested = self.fake_http({

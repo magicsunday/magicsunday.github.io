@@ -1,0 +1,376 @@
+"""Tests for the activity page: the figures are collected without network access and the charts are well-formed SVG."""
+from __future__ import annotations
+
+import json
+import re
+import unittest
+import urllib.error
+import xml.dom.minidom
+from datetime import date, timedelta
+from typing import Any
+from unittest import mock
+
+import pages_testing as support
+
+activity = support.activity
+FIRST_SUNDAY = support.FIRST_SUNDAY
+CONFIG = {"exclude": [".github", "excluded"], "webtreesPrefix": "webtrees-"}
+
+
+def repository(name: str, **fields: Any) -> dict[str, Any]:
+    return {"name": name, "fork": False, "archived": False, "private": False, "stargazers_count": 0, **fields}
+
+
+class ParseContributionGraphTest(unittest.TestCase):
+    def test_header_total_and_daily_counts_are_read(self) -> None:
+        busy, single = FIRST_SUNDAY + timedelta(days=3), FIRST_SUNDAY + timedelta(days=10)
+        parsed = activity.parse_contribution_graph(support.graph_markup({busy: 482, single: 1}, total=14957))
+
+        self.assertEqual(14957, parsed.total)
+        self.assertEqual(365, len(parsed.days))
+        counts = dict(parsed.days)
+        self.assertEqual(482, counts[busy])
+        self.assertEqual(1, counts[single])
+        self.assertEqual(0, counts[FIRST_SUNDAY])
+
+    def test_days_come_back_in_date_order(self) -> None:
+        markup = support.graph_markup({}, total=0)
+        cells = re.findall(r"<td [^>]*></td>", markup)
+        tips = markup[markup.index("<tool-tip"):]
+        shuffled = "".join(reversed(cells))
+        parsed = activity.parse_contribution_graph(f"<h2>0 contributions in the last year</h2><table>{shuffled}</table>{tips}")
+
+        self.assertEqual([day for day, _ in parsed.days], sorted(day for day, _ in parsed.days))
+
+    def test_missing_header_is_an_error_and_not_a_zero(self) -> None:
+        with self.assertRaises(RuntimeError):
+            activity.parse_contribution_graph(support.graph_markup({}, total=None))
+
+    def test_too_few_days_is_an_error(self) -> None:
+        with self.assertRaises(RuntimeError):
+            activity.parse_contribution_graph(support.graph_markup({}, total=5, days=20))
+
+    def test_tooltips_in_an_unknown_wording_are_an_error_and_not_a_quiet_year(self) -> None:
+        with self.assertRaises(RuntimeError):
+            activity.parse_contribution_graph(support.graph_markup({FIRST_SUNDAY: 5}, total=1234, tooltip="Beiträge"))
+
+    def test_a_day_without_a_tooltip_is_an_error(self) -> None:
+        with self.assertRaises(RuntimeError):
+            activity.parse_contribution_graph(support.graph_markup({FIRST_SUNDAY: 5}, total=1234, tooltips=False))
+
+
+class SelectRepositoriesTest(unittest.TestCase):
+    def test_only_owned_public_active_projects_remain_sorted(self) -> None:
+        repositories = [
+            repository("zeta"),
+            repository("alpha"),
+            repository("forked", fork=True),
+            repository("old", archived=True),
+            repository("secret", private=True),
+            repository(".github"),
+            repository("excluded"),
+        ]
+
+        self.assertEqual(["alpha", "zeta"], [item["name"] for item in activity.select_repositories(repositories, CONFIG)])
+
+
+class LanguageSharesTest(unittest.TestCase):
+    def test_small_languages_are_folded_into_other_and_order_is_descending(self) -> None:
+        shares = activity.language_shares({"Small": 5, "PHP": 910, "JavaScript": 80, "Tiny": 5})
+
+        self.assertEqual(["PHP", "JavaScript", "Other"], [name for name, _ in shares])
+        self.assertAlmostEqual(1.0, sum(share for _, share in shares))
+        self.assertAlmostEqual(0.01, shares[-1][1])
+
+    def test_no_other_bucket_when_every_language_is_large_enough(self) -> None:
+        self.assertEqual(["PHP", "JavaScript"], [name for name, _ in activity.language_shares({"PHP": 60, "JavaScript": 40})])
+
+    def test_no_languages_gives_no_shares(self) -> None:
+        self.assertEqual([], activity.language_shares({}))
+
+
+class LevelTest(unittest.TestCase):
+    def eight_active_days(self) -> list[tuple[date, int]]:
+        return [(FIRST_SUNDAY + timedelta(days=index), count) for index, count in enumerate([0, 0, 1, 2, 3, 4, 5, 6, 7, 8])]
+
+    def test_the_limits_are_the_quartiles_of_the_active_days(self) -> None:
+        self.assertEqual([3, 5, 7], activity.level_thresholds(self.eight_active_days()))
+
+    def test_a_count_moves_up_a_level_only_when_it_exceeds_a_limit(self) -> None:
+        thresholds = activity.level_thresholds(self.eight_active_days())
+        expected = {0: 0, 1: 1, 2: 1, 3: 1, 4: 2, 5: 2, 6: 3, 7: 3, 8: 4}
+
+        self.assertEqual(expected, {count: activity.level(count, thresholds) for count in expected})
+
+    def test_a_year_without_contributions_still_has_thresholds(self) -> None:
+        self.assertEqual([1, 2, 3], activity.level_thresholds(support.calendar().days))
+
+
+class HeadlineFactsTest(unittest.TestCase):
+    def test_figures_follow_the_calendar_and_the_repositories(self) -> None:
+        counts = [5, 7, 0, 3, 9, 2]
+        days = {FIRST_SUNDAY + timedelta(days=offset): count for offset, count in enumerate(counts)}
+        repositories = [activity.Repository("a", "library", 4, 10, 100), activity.Repository("b", "library", 6, 20, None)]
+        data = activity.Activity(support.calendar(days), {}, repositories)
+        busiest_day = (FIRST_SUNDAY + timedelta(days=counts.index(9))).strftime("%-d %b %Y")
+
+        facts = {label: value for value, label in activity.headline_facts(data)}
+
+        self.assertEqual("26", facts["contributions in the last year"])
+        self.assertEqual("5", facts["active days"])
+        self.assertEqual("3 days", facts["best streak"])
+        self.assertEqual("9", facts[f"on the busiest day, {busiest_day}"])
+        self.assertEqual("~5", facts["per active day"])
+        self.assertEqual("2", facts["public repositories"])
+        self.assertEqual("10", facts["stars"])
+        self.assertEqual("100", facts["Packagist downloads"])
+
+
+class RenderTest(unittest.TestCase):
+    def test_every_chart_is_well_formed_xml(self) -> None:
+        data = support.sample_activity()
+        charts = [
+            activity.render_heatmap(data.calendar),
+            activity.render_monthly(data.calendar),
+            activity.render_languages(data.languages),
+            activity.render_repositories(data.repositories),
+        ]
+
+        for chart in charts:
+            with self.subTest(chart=chart[:60]):
+                self.assertEqual("svg", xml.dom.minidom.parseString(chart).documentElement.tagName)
+
+    def test_heatmap_draws_every_day_and_a_legend(self) -> None:
+        output = activity.render_heatmap(support.sample_activity().calendar)
+        legend_squares = 5
+
+        self.assertEqual(365 + legend_squares, output.count("<rect "))
+
+    def test_month_label_that_follows_the_first_one_too_closely_is_left_out(self) -> None:
+        # The calendar starts on the last Sunday of November, so December begins one column later.
+        start = date(2025, 11, 30)
+        days = [(start + timedelta(days=offset), 0) for offset in range(365)]
+        output = activity.render_heatmap(activity.Calendar(0, days))
+        names = "Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec"
+        labels = re.findall(rf'class="axis" x="\d+" y="12">({names})</text>', output)
+
+        self.assertEqual("Nov", labels[0])
+        self.assertEqual("Jan", labels[1])
+        self.assertNotIn("Dec", labels)
+
+    def test_month_labels_keep_clear_of_the_right_edge(self) -> None:
+        output = activity.render_heatmap(support.sample_activity().calendar)
+        positions = [int(position) for position in re.findall(r'class="axis" x="(\d+)" y="12"', output)]
+        step, left, columns = 18, 34, 53
+
+        self.assertGreater(len(positions), 8)
+        self.assertLessEqual(positions[-1], left + (columns - 3) * step)
+
+    def test_monthly_chart_shows_at_most_twelve_months_and_keeps_the_most_recent_ones(self) -> None:
+        output = activity.render_monthly(support.sample_activity().calendar)
+
+        self.assertEqual(activity.MONTHS_SHOWN, output.count("contributions in"))
+        self.assertIn("contributions in December 2026", output)
+        self.assertNotIn("contributions in December 2025", output)
+
+    def test_repository_chart_is_limited_and_sorted_by_commits(self) -> None:
+        output = activity.render_repositories(support.sample_activity().repositories)
+
+        self.assertEqual(activity.REPOSITORIES_SHOWN, output.count(" commits</title>"))
+        self.assertLess(output.index("repo-9"), output.index("repo-8"))
+        self.assertNotIn("webtrees-fan-chart", output)
+
+    def test_each_repository_gets_the_gradient_of_its_own_kind(self) -> None:
+        output = activity.render_repositories(
+            [activity.Repository("webtrees-a", "webtrees", 0, 5, None), activity.Repository("library-b", "library", 0, 4, None)]
+        )
+        groups = {name: next(group for group in output.split("<g>") if f"<title>{name}:" in group) for name in ("webtrees-a", "library-b")}
+
+        self.assertIn("url(#repository-webtrees)", groups["webtrees-a"])
+        self.assertNotIn("url(#repository-library)", groups["webtrees-a"])
+        self.assertIn("url(#repository-library)", groups["library-b"])
+        self.assertNotIn("url(#repository-webtrees)", groups["library-b"])
+
+    def test_repository_names_are_escaped(self) -> None:
+        output = activity.render_repositories([activity.Repository("a&b<c>", "library", 0, 5, None)])
+
+        self.assertIn("a&amp;b&lt;c&gt;", output)
+        self.assertNotIn("a&b<c>", output)
+        xml.dom.minidom.parseString(output)
+
+    def test_language_names_are_escaped(self) -> None:
+        output = activity.render_languages({"A&B<c>": 1000})
+
+        self.assertIn("A&amp;B&lt;c&gt;", output)
+        self.assertNotIn("A&B<c>", output)
+        xml.dom.minidom.parseString(output)
+
+    def test_a_tiny_language_share_still_shows_a_visible_liquid_level(self) -> None:
+        output = activity.render_languages({"PHP": 990, "Small": 10})
+
+        self.assertIn("Small", output)
+        # The tube base is at 256 and the minimum fill is six units, although one percent is far less.
+        self.assertRegex(output, r'fill="url\(#language-1\)" d="M[\d.]+ 250\.0 L')
+
+    def test_a_year_without_contributions_renders_every_chart(self) -> None:
+        quiet = activity.Activity(support.calendar(), {"PHP": 100}, [activity.Repository("idle", "library", 0, 0, None)])
+
+        for chart in (
+            activity.render_heatmap(quiet.calendar),
+            activity.render_monthly(quiet.calendar),
+            activity.render_languages(quiet.languages),
+            activity.render_repositories(quiet.repositories),
+        ):
+            xml.dom.minidom.parseString(chart)
+
+    def test_no_languages_and_no_repositories_still_render(self) -> None:
+        xml.dom.minidom.parseString(activity.render_languages({}))
+        xml.dom.minidom.parseString(activity.render_repositories([]))
+
+
+class RenderPageTest(unittest.TestCase):
+    NAMES = ("total", "updated", "facts", "heatmap", "monthly", "languages", "repositories")
+
+    def test_every_marker_is_replaced_once(self) -> None:
+        template = "|".join(f"<!-- activity:{name} -->" for name in self.NAMES)
+        page = activity.render_page(template, support.sample_activity())
+
+        self.assertNotIn("<!-- activity:", page)
+        self.assertTrue(page.startswith(f"{support.sample_activity().calendar.total:,}|"))
+        self.assertIn("<svg", page)
+
+    def test_a_missing_or_repeated_marker_is_an_error(self) -> None:
+        full = "|".join(f"<!-- activity:{name} -->" for name in self.NAMES)
+
+        with self.assertRaises(ValueError):
+            activity.render_page(full.replace("<!-- activity:facts -->", ""), support.sample_activity())
+
+        with self.assertRaises(ValueError):
+            activity.render_page(full + "<!-- activity:facts -->", support.sample_activity())
+
+
+class HttpGetTest(unittest.TestCase):
+    def test_request_carries_a_user_agent_and_the_given_headers(self) -> None:
+        captured: dict[str, Any] = {}
+
+        class Response:
+            def __enter__(self) -> "Response":
+                return self
+
+            def __exit__(self, *arguments: Any) -> bool:
+                return False
+
+            def read(self) -> bytes:
+                return b"body"
+
+        def fake_urlopen(request: Any, timeout: float) -> Response:
+            captured["headers"] = {key.lower(): value for key, value in request.header_items()}
+            captured["timeout"] = timeout
+
+            return Response()
+
+        with mock.patch.object(activity.urllib.request, "urlopen", fake_urlopen):
+            body = activity.http_get("https://example.org/x", {"Accept": "text/html"})
+
+        self.assertEqual(b"body", body)
+        self.assertEqual("text/html", captured["headers"]["accept"])
+        self.assertIn("user-agent", captured["headers"])
+        self.assertIsNotNone(captured["timeout"])
+
+
+class CollectTest(unittest.TestCase):
+    def fake_http(self, pages: dict[str, Any]) -> tuple[Any, list[tuple[str, dict[str, str]]]]:
+        """Answer a request with the body of the first key that the URL contains, an exception is raised."""
+        requested: list[tuple[str, dict[str, str]]] = []
+        ordered = dict(sorted(pages.items(), key=lambda item: -len(item[0])))
+
+        def get(url: str, headers: dict[str, str]) -> bytes:
+            requested.append((url, headers))
+            for key, body in ordered.items():
+                if key in url:
+                    if isinstance(body, Exception):
+                        raise body
+
+                    return body
+
+            raise AssertionError(f"unexpected request {url}")
+
+        return get, requested
+
+    def packagist(self, total: int) -> bytes:
+        return json.dumps({"package": {"downloads": {"total": total}}}).encode()
+
+    def not_found(self) -> urllib.error.HTTPError:
+        return urllib.error.HTTPError("https://packagist.org", 404, "Not Found", {}, None)  # type: ignore[arg-type]
+
+    def test_collect_sums_languages_commits_and_pages_and_reads_stars_and_downloads(self) -> None:
+        pages = {
+            "/languages": json.dumps({"PHP": 10}).encode(),
+            "/contributors?per_page=100&page=1": json.dumps([{"contributions": 1}] * 100).encode(),
+            "/contributors?per_page=100&page=2": json.dumps([{"contributions": 1}]).encode(),
+            "packagist.org": self.packagist(1234),
+            "/contributions": support.graph_markup({}, total=7).encode(),
+        }
+        get, requested = self.fake_http(pages)
+        listed = [repository("one", stargazers_count=4), repository("webtrees-two", stargazers_count=9)]
+
+        with mock.patch.object(activity, "http_get", get):
+            data = activity.collect("someone", listed, CONFIG, None)
+
+        self.assertEqual({"PHP": 20}, data.languages)
+        self.assertEqual([("one", "library", 4, 101, 1234), ("webtrees-two", "webtrees", 9, 101, 1234)], [
+            (item.name, item.kind, item.stars, item.commits, item.downloads) for item in data.repositories
+        ])
+        self.assertEqual(7, data.calendar.total)
+        self.assertTrue(any("/contributors?per_page=100&page=2" in url for url, _ in requested))
+
+    def test_only_a_leading_prefix_makes_a_module(self) -> None:
+        get, _ = self.fake_http({"/languages": b"{}", "/contributors": b"[]", "packagist.org": self.not_found(), "/contributions": support.graph_markup({}, total=0).encode()})
+
+        with mock.patch.object(activity, "http_get", get):
+            data = activity.collect("someone", [repository("webtrees-a"), repository("my-webtrees-tool")], CONFIG, None)
+
+        self.assertEqual({"webtrees-a": "webtrees", "my-webtrees-tool": "library"}, {item.name: item.kind for item in data.repositories})
+
+    def test_empty_repository_has_no_languages_and_no_commits(self) -> None:
+        get, _ = self.fake_http({"/languages": b"", "/contributors": b"", "packagist.org": self.not_found(), "/contributions": support.graph_markup({}, total=0).encode()})
+
+        with mock.patch.object(activity, "http_get", get):
+            data = activity.collect("someone", [repository("empty")], CONFIG, None)
+
+        self.assertEqual({}, data.languages)
+        self.assertEqual([activity.Repository("empty", "library", 0, 0, None)], data.repositories)
+
+    def test_a_repository_without_a_package_has_no_downloads(self) -> None:
+        get, _ = self.fake_http({"packagist.org": self.not_found()})
+
+        with mock.patch.object(activity, "http_get", get):
+            self.assertIsNone(activity.fetch_downloads("someone", "plain"))
+
+    def test_another_packagist_error_stops_the_collection(self) -> None:
+        get, _ = self.fake_http({"packagist.org": urllib.error.HTTPError("https://packagist.org", 503, "Unavailable", {}, None)})  # type: ignore[arg-type]
+
+        with mock.patch.object(activity, "http_get", get), self.assertRaises(urllib.error.HTTPError):
+            activity.fetch_downloads("someone", "plain")
+
+    def test_the_token_goes_to_every_api_call_and_to_no_other_host(self) -> None:
+        get, requested = self.fake_http({
+            "/languages": b"{}",
+            "/contributors": b"[]",
+            "packagist.org": self.not_found(),
+            "/contributions": support.graph_markup({}, total=0).encode(),
+        })
+
+        with mock.patch.object(activity, "http_get", get):
+            activity.collect("someone", [repository("one")], CONFIG, "secret")
+
+        api = [headers for url, headers in requested if url.startswith(activity.API)]
+        other = [headers for url, headers in requested if not url.startswith(activity.API)]
+        self.assertEqual(2, len(api))
+        self.assertTrue(all(headers.get("Authorization") == "Bearer secret" for headers in api))
+        self.assertEqual(2, len(other))
+        self.assertTrue(all("Authorization" not in headers for headers in other))
+
+
+if __name__ == "__main__":
+    unittest.main()

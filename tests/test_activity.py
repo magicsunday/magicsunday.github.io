@@ -73,6 +73,33 @@ class ParseContributionGraphTest(unittest.TestCase):
         self.assertNotEqual(markup, decoy)
         self.assertEqual(5, dict(activity.parse_contribution_graph(decoy).days)[day])
 
+    def test_a_cell_with_an_unreadable_date_is_an_error_and_not_a_missing_day(self) -> None:
+        day = FIRST_SUNDAY + timedelta(days=3)
+        markup = support.graph_markup({}, total=0)
+
+        for unreadable in ("", "abc", "2025-1-1"):
+            broken = markup.replace(f'data-date="{day.isoformat()}"', f'data-date="{unreadable}"')
+
+            with self.subTest(date=unreadable):
+                self.assertNotEqual(markup, broken)
+                with self.assertRaises(RuntimeError):
+                    activity.parse_contribution_graph(broken)
+
+    def test_a_tooltip_without_a_target_is_ignored(self) -> None:
+        busy = FIRST_SUNDAY + timedelta(days=3)
+        markup = support.graph_markup({busy: 482}, total=482) + "<tool-tip>Stray note.</tool-tip>"
+
+        self.assertEqual(482, dict(activity.parse_contribution_graph(markup).days)[busy])
+
+    def test_a_tooltip_that_is_never_closed_is_an_error_and_not_a_quiet_day(self) -> None:
+        busy = FIRST_SUNDAY + timedelta(days=3)
+        markup = support.graph_markup({busy: 482}, total=482)
+        unclosed = markup.replace("</tool-tip>", "", 1)
+
+        self.assertNotEqual(markup, unclosed)
+        with self.assertRaises(RuntimeError):
+            activity.parse_contribution_graph(unclosed)
+
     def test_broken_markup_does_not_stall_the_parser(self) -> None:
         repeats = 60000
         shapes = {

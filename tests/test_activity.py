@@ -214,6 +214,17 @@ class RenderTest(unittest.TestCase):
         self.assertNotIn("A&B<c>", output)
         xml.dom.minidom.parseString(output)
 
+    def test_a_month_without_contributions_still_draws_a_visible_cylinder(self) -> None:
+        output = activity.render_monthly(support.calendar({date(2026, 3, 10): 100}))
+
+        # Every shown month but the one with contributions stands at the minimum height.
+        self.assertEqual(11, len(re.findall(r'd="M[\d.]+ 230\.0 L', output)))
+
+    def test_a_repository_without_commits_still_draws_a_visible_bar(self) -> None:
+        output = activity.render_repositories([activity.Repository("big", "library", 0, 1000, None), activity.Repository("none", "library", 0, 0, None)])
+
+        self.assertRegex(output, r'<rect x="250" y="50" width="14\.0"')
+
     def test_a_tiny_language_share_still_shows_a_visible_liquid_level(self) -> None:
         output = activity.render_languages({"PHP": 990, "Small": 10})
 

@@ -42,6 +42,36 @@ class ParseContributionGraphTest(unittest.TestCase):
 
         self.assertEqual([day for day, _ in parsed.days], sorted(day for day, _ in parsed.days))
 
+    def test_a_cell_with_its_attributes_in_another_order_still_counts(self) -> None:
+        busy = FIRST_SUNDAY + timedelta(days=3)
+        markup = support.graph_markup({busy: 482}, total=482)
+        original = re.search(rf'<td data-ix="3" data-date="{busy.isoformat()}" id="([^"]+)" data-level="0">', markup)
+        reordered = markup.replace(
+            original.group(0), f'<td id="{original.group(1)}" data-level="0" data-date="{busy.isoformat()}" data-ix="3">'
+        )
+
+        parsed = activity.parse_contribution_graph(reordered)
+
+        self.assertEqual(365, len(parsed.days))
+        self.assertEqual(482, dict(parsed.days)[busy])
+
+    def test_a_dated_cell_without_an_id_is_an_error_and_not_a_missing_day(self) -> None:
+        day = FIRST_SUNDAY + timedelta(days=3)
+        markup = support.graph_markup({}, total=0)
+        without_id = re.sub(rf'(<td data-ix="3" data-date="{day.isoformat()}") id="[^"]+"', r"\1", markup)
+
+        self.assertNotEqual(markup, without_id)
+        with self.assertRaises(RuntimeError):
+            activity.parse_contribution_graph(without_id)
+
+    def test_an_attribute_that_only_ends_in_id_is_not_taken_for_the_id(self) -> None:
+        day = FIRST_SUNDAY + timedelta(days=3)
+        markup = support.graph_markup({day: 5}, total=5)
+        decoy = markup.replace(f'data-date="{day.isoformat()}" id=', f'data-date="{day.isoformat()}" data-id="decoy" id=')
+
+        self.assertNotEqual(markup, decoy)
+        self.assertEqual(5, dict(activity.parse_contribution_graph(decoy).days)[day])
+
     def test_missing_header_is_an_error_and_not_a_zero(self) -> None:
         with self.assertRaises(RuntimeError):
             activity.parse_contribution_graph(support.graph_markup({}, total=None))

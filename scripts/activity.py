@@ -97,8 +97,18 @@ def api_list(path: str, token: str | None) -> list[dict[str, Any]]:
 
 def parse_contribution_graph(markup: str) -> Calendar:
     """Read the header total and the daily counts out of the public contribution graph markup."""
-    cells = {match.group(2): match.group(1) for match in re.finditer(r'data-date="([0-9-]+)"[^>]*id="([^"]+)"', markup)}
-    tips = {match.group(1): match.group(2) for match in re.finditer(r'<tool-tip[^>]*for="([^"]+)"[^>]*>([^<]*)<', markup)}
+    cells = {}
+    for tag in re.finditer(r'<[a-z-]+\b[^>]*\bdata-date="[^"]*"[^>]*>', markup):
+        day = re.search(r'\bdata-date="([0-9-]+)"', tag.group(0))
+        cell_id = re.search(r'(?<![\w-])id="([^"]+)"', tag.group(0))
+
+        # A cell that carries a date but no readable date or id would leave a hole in the year.
+        if day is None or cell_id is None:
+            raise RuntimeError("The contribution graph markup has changed, a day cell has no readable date or id.")
+
+        cells[cell_id.group(1)] = day.group(1)
+
+    tips ={match.group(1): match.group(2) for match in re.finditer(r'<tool-tip[^>]*for="([^"]+)"[^>]*>([^<]*)<', markup)}
     header = re.search(r"([\d,]+)\s+contributions\s+in the last year", markup)
 
     if header is None or len(cells) < MIN_GRAPH_DAYS:

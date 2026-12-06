@@ -8,39 +8,20 @@ import json
 import os
 import shutil
 import sys
-import urllib.request
 from pathlib import Path
 from typing import Any
 
+from activity import api_list
 from activity import collect as collect_activity
 from activity import render_page as render_activity_page
 
 ROOT = Path(__file__).resolve().parent.parent
-API = "https://api.github.com"
 MAX_DESCRIPTION = 160
 
 
 def fetch_repositories(owner: str, token: str | None) -> list[dict[str, Any]]:
     """Return every public repository of the owner, following the pagination."""
-    repositories: list[dict[str, Any]] = []
-    page = 1
-
-    while True:
-        request = urllib.request.Request(
-            f"{API}/users/{owner}/repos?type=owner&per_page=100&page={page}",
-            headers={"Accept": "application/vnd.github+json", "User-Agent": "pages-build"},
-        )
-        if token:
-            request.add_header("Authorization", f"Bearer {token}")
-
-        with urllib.request.urlopen(request, timeout=30) as response:
-            batch = json.load(response)
-
-        repositories.extend(batch)
-        if len(batch) < 100:
-            return repositories
-
-        page += 1
+    return api_list(f"/users/{owner}/repos?type=owner", token)
 
 
 def clean_description(text: str) -> str:

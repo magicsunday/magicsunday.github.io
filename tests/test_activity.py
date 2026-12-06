@@ -1,4 +1,4 @@
-"""Tests for the activity page: the figures are collected without network access and the charts are well-formed SVG."""
+"""Tests for the activity page. The figures are collected without network access and the charts are well-formed SVG."""
 from __future__ import annotations
 
 import json
@@ -214,11 +214,22 @@ class RenderTest(unittest.TestCase):
         self.assertNotIn("A&B<c>", output)
         xml.dom.minidom.parseString(output)
 
+    def test_a_month_without_contributions_still_draws_a_visible_cylinder(self) -> None:
+        output = activity.render_monthly(support.calendar({date(2026, 3, 10): 100}))
+
+        # Every shown month but the one with contributions stands at the minimum height.
+        self.assertEqual(11, len(re.findall(r'd="M[\d.]+ 230\.0 L', output)))
+
+    def test_a_repository_without_commits_still_draws_a_visible_bar(self) -> None:
+        output = activity.render_repositories([activity.Repository("big", "library", 0, 1000, None), activity.Repository("none", "library", 0, 0, None)])
+
+        self.assertRegex(output, r'<rect x="250" y="50" width="14\.0"')
+
     def test_a_tiny_language_share_still_shows_a_visible_liquid_level(self) -> None:
         output = activity.render_languages({"PHP": 990, "Small": 10})
 
         self.assertIn("Small", output)
-        # The tube base is at 256 and the minimum fill is six units, although one percent is far less.
+        # The fill keeps a minimum height, although one percent of the tube is far less.
         self.assertRegex(output, r'fill="url\(#language-1\)" d="M[\d.]+ 250\.0 L')
 
     def test_a_year_without_contributions_renders_every_chart(self) -> None:

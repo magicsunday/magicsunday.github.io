@@ -165,6 +165,7 @@
     background: var(--accent);
 }
 
+/* The colour of the library entry of KIND_COLORS in scripts/activity.py, so the legend matches the bars. */
 .dot--library {
     background: #14b8a6;
 }

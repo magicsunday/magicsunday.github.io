@@ -8,6 +8,8 @@ import os
 import sys
 import tempfile
 import unittest
+import urllib.error
+import urllib.request
 from pathlib import Path
 from unittest import mock
 
@@ -174,7 +176,7 @@ class FetchRepositoriesTest(unittest.TestCase):
         first = [{"name": f"r{index}"} for index in range(100)]
         second = [{"name": "last"}]
 
-        with mock.patch.object(build.urllib.request, "urlopen", side_effect=[self.response(first), self.response(second)]) as opened:
+        with mock.patch.object(urllib.request, "urlopen", side_effect=[self.response(first), self.response(second)]) as opened:
             result = build.fetch_repositories("owner", None)
 
         self.assertEqual(101, len(result))
@@ -184,20 +186,20 @@ class FetchRepositoriesTest(unittest.TestCase):
     def test_a_page_below_the_page_size_ends_the_listing(self) -> None:
         page = [{"name": f"r{index}"} for index in range(99)]
 
-        with mock.patch.object(build.urllib.request, "urlopen", side_effect=[self.response(page)]) as opened:
+        with mock.patch.object(urllib.request, "urlopen", side_effect=[self.response(page)]) as opened:
             result = build.fetch_repositories("owner", None)
 
         self.assertEqual(99, len(result))
         self.assertEqual(1, opened.call_count)
 
     def test_only_owned_repositories_are_requested(self) -> None:
-        with mock.patch.object(build.urllib.request, "urlopen", side_effect=[self.response([])]) as opened:
+        with mock.patch.object(urllib.request, "urlopen", side_effect=[self.response([])]) as opened:
             build.fetch_repositories("owner", None)
 
         self.assertIn("/users/owner/repos?type=owner", opened.call_args_list[0].args[0].full_url)
 
     def test_token_is_sent_only_when_given(self) -> None:
-        with mock.patch.object(build.urllib.request, "urlopen", side_effect=[self.response([]), self.response([])]) as opened:
+        with mock.patch.object(urllib.request, "urlopen", side_effect=[self.response([]), self.response([])]) as opened:
             build.fetch_repositories("owner", "secret")
             build.fetch_repositories("owner", None)
 
@@ -285,13 +287,20 @@ class MainTest(unittest.TestCase):
     def test_unreadable_activity_fails_and_leaves_an_existing_output_untouched(self) -> None:
         self.out.mkdir()
         (self.out / "index.html").write_text("previous")
+        errors = (
+            RuntimeError("markup changed"),
+            urllib.error.URLError("connection dropped"),
+            json.JSONDecodeError("Expecting value", "", 0),
+        )
 
-        status, stderr, _ = self.run_main([repository("kept")], activity=mock.MagicMock(side_effect=RuntimeError("markup changed")))
+        for error in errors:
+            with self.subTest(error=type(error).__name__):
+                status, stderr, _ = self.run_main([repository("kept")], activity=mock.MagicMock(side_effect=error))
 
-        self.assertEqual(1, status)
-        self.assertIn("Could not collect the activity: markup changed", stderr)
-        self.assertEqual("previous", (self.out / "index.html").read_text())
-        self.assertFalse((self.out / "activity").exists())
+                self.assertEqual(1, status)
+                self.assertIn(f"Could not collect the activity: {error}", stderr)
+                self.assertEqual("previous", (self.out / "index.html").read_text())
+                self.assertFalse((self.out / "activity").exists())
 
     def test_activity_is_collected_for_the_owner_with_the_repositories_the_config_and_the_token(self) -> None:
         listed = [repository("kept")]

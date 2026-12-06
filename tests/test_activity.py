@@ -299,7 +299,7 @@ class HttpGetTest(unittest.TestCase):
 
 class CollectTest(unittest.TestCase):
     def fake_http(self, pages: dict[str, Any]) -> tuple[Any, list[tuple[str, dict[str, str]]]]:
-        """Answer a request with the body of the first key that the URL contains, an exception is raised."""
+        """Answer a request with the body of the longest key that the URL contains, and raise that body when it is an exception."""
         requested: list[tuple[str, dict[str, str]]] = []
         ordered = dict(sorted(pages.items(), key=lambda item: -len(item[0])))
 

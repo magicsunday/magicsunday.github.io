@@ -8,6 +8,7 @@ import os
 import sys
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest import mock
 
@@ -285,13 +286,20 @@ class MainTest(unittest.TestCase):
     def test_unreadable_activity_fails_and_leaves_an_existing_output_untouched(self) -> None:
         self.out.mkdir()
         (self.out / "index.html").write_text("previous")
+        errors = (
+            RuntimeError("markup changed"),
+            urllib.error.URLError("connection dropped"),
+            json.JSONDecodeError("Expecting value", "", 0),
+        )
 
-        status, stderr, _ = self.run_main([repository("kept")], activity=mock.MagicMock(side_effect=RuntimeError("markup changed")))
+        for error in errors:
+            with self.subTest(error=type(error).__name__):
+                status, stderr, _ = self.run_main([repository("kept")], activity=mock.MagicMock(side_effect=error))
 
-        self.assertEqual(1, status)
-        self.assertIn("Could not collect the activity: markup changed", stderr)
-        self.assertEqual("previous", (self.out / "index.html").read_text())
-        self.assertFalse((self.out / "activity").exists())
+                self.assertEqual(1, status)
+                self.assertIn(f"Could not collect the activity: {error}", stderr)
+                self.assertEqual("previous", (self.out / "index.html").read_text())
+                self.assertFalse((self.out / "activity").exists())
 
     def test_activity_is_collected_for_the_owner_with_the_repositories_the_config_and_the_token(self) -> None:
         listed = [repository("kept")]

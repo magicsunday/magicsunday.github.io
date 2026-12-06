@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the static site: fetch the public repositories of the owner and render the project cards."""
+"""Build the static site: fetch the public repositories of the owner, render the project cards and the activity page."""
 from __future__ import annotations
 
 import argparse
@@ -11,6 +11,9 @@ import sys
 import urllib.request
 from pathlib import Path
 from typing import Any
+
+from activity import collect as collect_activity
+from activity import render_page as render_activity_page
 
 ROOT = Path(__file__).resolve().parent.parent
 API = "https://api.github.com"
@@ -111,7 +114,8 @@ def main() -> int:
     arguments = parser.parse_args()
 
     config = json.loads((ROOT / "site.json").read_text())
-    repositories = fetch_repositories(config["owner"], os.environ.get("GITHUB_TOKEN"))
+    token = os.environ.get("GITHUB_TOKEN")
+    repositories = fetch_repositories(config["owner"], token)
     cards, skipped = select_projects(repositories, config)
 
     # An empty result means the API answered unexpectedly, so keep the deployed site as it is.
@@ -122,12 +126,23 @@ def main() -> int:
     for name in skipped:
         print(f"Skipped without a usable description: {name}", file=sys.stderr)
 
+    # Like the missing cards, an unreadable activity keeps the deployed site as it is.
+    try:
+        activity = collect_activity(config["owner"], repositories, config, token)
+    except (OSError, RuntimeError, ValueError) as error:
+        print(f"Could not collect the activity: {error}", file=sys.stderr)
+        return 1
+
     page = render_page((ROOT / "index.template.html").read_text(), cards, config["owner"])
+    activity_page = render_activity_page((ROOT / "activity.template.html").read_text(), activity)
 
     shutil.rmtree(arguments.out, ignore_errors=True)
     arguments.out.mkdir(parents=True)
     (arguments.out / "index.html").write_text(page)
+    (arguments.out / "activity").mkdir()
+    (arguments.out / "activity" / "index.html").write_text(activity_page)
     shutil.copy(ROOT / "style.css", arguments.out / "style.css")
+    shutil.copy(ROOT / "activity.css", arguments.out / "activity.css")
     shutil.copytree(ROOT / "assets", arguments.out / "assets")
 
     return 0

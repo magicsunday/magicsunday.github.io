@@ -1,4 +1,4 @@
-"""Tests for the activity page: the figures are collected without network access and the charts are well-formed SVG."""
+"""Tests for the activity page. The figures are collected without network access and the charts are well-formed SVG."""
 from __future__ import annotations
 
 import json
@@ -229,7 +229,7 @@ class RenderTest(unittest.TestCase):
         output = activity.render_languages({"PHP": 990, "Small": 10})
 
         self.assertIn("Small", output)
-        # The tube base is at 256 and the minimum fill is six units, although one percent is far less.
+        # The fill keeps a minimum height, although one percent of the tube is far less.
         self.assertRegex(output, r'fill="url\(#language-1\)" d="M[\d.]+ 250\.0 L')
 
     def test_a_year_without_contributions_renders_every_chart(self) -> None:

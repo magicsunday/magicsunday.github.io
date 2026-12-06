@@ -239,6 +239,16 @@ class RenderPageTest(unittest.TestCase):
         self.assertTrue(page.startswith(f"{support.sample_activity().calendar.total:,}|"))
         self.assertIn("<svg", page)
 
+    def test_the_real_template_renders_and_names_the_kinds_by_what_the_build_decides(self) -> None:
+        template = (support.SCRIPTS.parent / "activity.template.html").read_text(encoding="utf-8")
+        page = activity.render_page(template, support.sample_activity())
+
+        self.assertNotIn("<!-- activity:", page)
+        self.assertIn("webtrees projects", page)
+        self.assertIn("other projects", page)
+        self.assertNotIn("webtrees module", page)
+        self.assertNotIn("PHP library", page)
+
     def test_a_missing_or_repeated_marker_is_an_error(self) -> None:
         full = "|".join(f"<!-- activity:{name} -->" for name in self.NAMES)
 

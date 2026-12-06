@@ -391,5 +391,20 @@ class CollectTest(unittest.TestCase):
         self.assertTrue(all("Authorization" not in headers for headers in other))
 
 
+    def test_without_a_token_no_call_carries_an_authorization_header(self) -> None:
+        get, requested = self.fake_http({
+            "/languages": b"{}",
+            "/contributors": b"[]",
+            "packagist.org": self.not_found(),
+            "/contributions": support.graph_markup({}, total=0).encode(),
+        })
+
+        with mock.patch.object(activity, "http_get", get):
+            activity.collect("someone", [repository("one")], CONFIG, None)
+
+        self.assertEqual(4, len(requested))
+        self.assertTrue(all("Authorization" not in headers for _, headers in requested))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -160,6 +160,7 @@ def parse_contribution_graph(markup: str) -> Calendar:
     graph.feed(markup)
     graph.close()
     cells, tips = graph.cells, graph.tips
+    # A match starts only at the head of a number, so a long run of digits and commas cannot stall the search.
     header = re.search(r"(?<![\d,])([\d,]+)\s+contributions\s+in the last year", markup)
 
     if header is None or len(cells) < MIN_GRAPH_DAYS:

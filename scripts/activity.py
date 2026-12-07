@@ -128,10 +128,18 @@ class GraphMarkup(HTMLParser):
             if not readable or not cell_id:
                 raise RuntimeError("The contribution graph markup has changed, a day cell has no readable date or id.")
 
+            if cell_id in self.cells:
+                raise RuntimeError("The contribution graph markup has changed, two day cells share an id.")
+
             self.cells[cell_id] = day
 
-        if tag == "tool-tip" and attributes.get("for"):
-            self.target, self.text = attributes["for"], []
+        if tag == "tool-tip":
+            # The inner text and end tag would pass for those of the open tooltip.
+            if self.target is not None:
+                raise RuntimeError("The contribution graph tooltips have changed, a tooltip is nested in another one.")
+
+            if attributes.get("for"):
+                self.target, self.text = attributes["for"], []
 
     def handle_data(self, data: str) -> None:
         if self.target is not None:

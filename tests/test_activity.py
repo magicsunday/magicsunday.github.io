@@ -100,6 +100,23 @@ class ParseContributionGraphTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             activity.parse_contribution_graph(unclosed)
 
+    def test_two_cells_with_the_same_id_are_an_error_and_not_a_missing_day(self) -> None:
+        markup = support.graph_markup({}, total=0)
+        duplicated = markup.replace('id="contribution-day-component-4-0"', 'id="contribution-day-component-3-0"', 1)
+
+        self.assertNotEqual(markup, duplicated)
+        with self.assertRaisesRegex(RuntimeError, "share an id"):
+            activity.parse_contribution_graph(duplicated)
+
+    def test_a_tooltip_inside_a_tooltip_is_an_error_and_not_a_borrowed_count(self) -> None:
+        busy = FIRST_SUNDAY + timedelta(days=3)
+        markup = support.graph_markup({busy: 482}, total=482)
+        nested = markup.replace('popover="manual">482 contributions', 'popover="manual"><tool-tip>482 contributions')
+
+        self.assertNotEqual(markup, nested)
+        with self.assertRaisesRegex(RuntimeError, "nested"):
+            activity.parse_contribution_graph(nested)
+
     def test_broken_markup_does_not_stall_the_parser(self) -> None:
         repeats = 60000
         shapes = {

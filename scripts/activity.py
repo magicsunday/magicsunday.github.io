@@ -144,7 +144,7 @@ class GraphMarkup(HTMLParser):
             self.cells[cell_id] = day
 
         if tag == "tool-tip":
-            # The inner text and end tag would pass for those of the open tooltip.
+            # Without a target of its own, an inner tooltip would hand its text and end tag to the open one.
             if self.target is not None:
                 raise RuntimeError("The contribution graph tooltips have changed, a tooltip is nested in another one.")
 

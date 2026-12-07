@@ -70,18 +70,25 @@ def http_get(url: str, headers: dict[str, str]) -> bytes:
 
 
 def api_get(path: str, token: str | None) -> Any:
-    """Return the decoded JSON of an API path, or None for an empty body such as an empty repository."""
+    """Return the decoded JSON of an API path, or None for an empty body such as an empty repository, never for a null."""
     headers = {"Accept": "application/vnd.github+json"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
 
     body = http_get(f"{API}{path}", headers)
 
-    return json.loads(body) if body else None
+    if not body:
+        return None
+
+    value = json.loads(body)
+    if value is None:
+        raise ValueError(f"The API answered {path} with null.")
+
+    return value
 
 
 def api_list(path: str, token: str | None, allow_empty_body: bool = True) -> list[dict[str, Any]]:
-    """Return every item of a paginated list endpoint, where an empty body counts as an empty page only if allowed."""
+    """Return every item of a paginated list endpoint, where an empty first body counts as an empty list only if allowed."""
     separator = "&" if "?" in path else "?"
     items: list[dict[str, Any]] = []
     page = 1
@@ -89,9 +96,12 @@ def api_list(path: str, token: str | None, allow_empty_body: bool = True) -> lis
     while True:
         batch = api_get(f"{path}{separator}per_page=100&page={page}", token)
         if batch is None:
-            if not allow_empty_body:
+            if page > 1 or not allow_empty_body:
                 raise ValueError(f"The API answered {path} with an empty body.")
             batch = []
+
+        if not isinstance(batch, list):
+            raise ValueError(f"The API answered {path} with something that is not a list.")
 
         items.extend(batch)
 
@@ -128,10 +138,18 @@ class GraphMarkup(HTMLParser):
             if not readable or not cell_id:
                 raise RuntimeError("The contribution graph markup has changed, a day cell has no readable date or id.")
 
+            if cell_id in self.cells:
+                raise RuntimeError("The contribution graph markup has changed, two day cells share an id.")
+
             self.cells[cell_id] = day
 
-        if tag == "tool-tip" and attributes.get("for"):
-            self.target, self.text = attributes["for"], []
+        if tag == "tool-tip":
+            # Without a target of its own, an inner tooltip would hand its text and end tag to the open one.
+            if self.target is not None:
+                raise RuntimeError("The contribution graph tooltips have changed, a tooltip is nested in another one.")
+
+            if attributes.get("for"):
+                self.target, self.text = attributes["for"], []
 
     def handle_data(self, data: str) -> None:
         if self.target is not None:
@@ -149,6 +167,7 @@ def parse_contribution_graph(markup: str) -> Calendar:
     graph.feed(markup)
     graph.close()
     cells, tips = graph.cells, graph.tips
+    # A match starts only at the head of a number, so a long run of digits and commas cannot stall the search.
     header = re.search(r"(?<![\d,])([\d,]+)\s+contributions\s+in the last year", markup)
 
     if header is None or len(cells) < MIN_GRAPH_DAYS:

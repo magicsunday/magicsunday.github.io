@@ -62,7 +62,7 @@ class ParseContributionGraphTest(unittest.TestCase):
         without_id = re.sub(rf'(<td data-ix="3" data-date="{day.isoformat()}") id="[^"]+"', r"\1", markup)
 
         self.assertNotEqual(markup, without_id)
-        with self.assertRaises(RuntimeError):
+        with self.assertRaisesRegex(RuntimeError, "no readable date or id"):
             activity.parse_contribution_graph(without_id)
 
     def test_an_attribute_that_only_ends_in_id_is_not_taken_for_the_id(self) -> None:
@@ -85,6 +85,23 @@ class ParseContributionGraphTest(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     activity.parse_contribution_graph(broken)
 
+    def test_a_date_attribute_without_a_value_is_an_unreadable_date(self) -> None:
+        day = FIRST_SUNDAY + timedelta(days=3)
+        markup = support.graph_markup({}, total=0)
+        bare = markup.replace(f'data-date="{day.isoformat()}"', "data-date")
+
+        self.assertNotEqual(markup, bare)
+        with self.assertRaisesRegex(RuntimeError, "no readable date or id"):
+            activity.parse_contribution_graph(bare)
+
+    def test_a_tooltip_with_a_child_element_is_read_to_its_own_end(self) -> None:
+        busy = FIRST_SUNDAY + timedelta(days=3)
+        markup = support.graph_markup({busy: 482}, total=482)
+        wrapped = markup.replace('popover="manual">482 contributions', 'popover="manual"><span>482</span> contributions')
+
+        self.assertNotEqual(markup, wrapped)
+        self.assertEqual(482, dict(activity.parse_contribution_graph(wrapped).days)[busy])
+
     def test_a_tooltip_without_a_target_is_ignored(self) -> None:
         busy = FIRST_SUNDAY + timedelta(days=3)
         markup = support.graph_markup({busy: 482}, total=482) + "<tool-tip>Stray note.</tool-tip>"
@@ -99,6 +116,23 @@ class ParseContributionGraphTest(unittest.TestCase):
         self.assertNotEqual(markup, unclosed)
         with self.assertRaises(RuntimeError):
             activity.parse_contribution_graph(unclosed)
+
+    def test_two_cells_with_the_same_id_are_an_error_and_not_a_missing_day(self) -> None:
+        markup = support.graph_markup({}, total=0)
+        duplicated = markup.replace('id="contribution-day-component-4-0"', 'id="contribution-day-component-3-0"', 1)
+
+        self.assertNotEqual(markup, duplicated)
+        with self.assertRaisesRegex(RuntimeError, "share an id"):
+            activity.parse_contribution_graph(duplicated)
+
+    def test_a_tooltip_inside_a_tooltip_is_an_error_and_not_a_borrowed_count(self) -> None:
+        busy = FIRST_SUNDAY + timedelta(days=3)
+        markup = support.graph_markup({busy: 482}, total=482)
+        nested = markup.replace('popover="manual">482 contributions', 'popover="manual"><tool-tip>482 contributions')
+
+        self.assertNotEqual(markup, nested)
+        with self.assertRaisesRegex(RuntimeError, "nested"):
+            activity.parse_contribution_graph(nested)
 
     def test_broken_markup_does_not_stall_the_parser(self) -> None:
         repeats = 60000
@@ -184,12 +218,43 @@ class LanguageSharesTest(unittest.TestCase):
         self.assertEqual([], activity.language_shares({}))
 
 
+class ApiListTest(unittest.TestCase):
+    def list_with(self, *bodies: bytes) -> list[dict[str, Any]]:
+        with mock.patch.object(activity, "http_get", mock.MagicMock(side_effect=bodies)):
+            return activity.api_list("/items", None)
+
+    def test_an_empty_body_after_a_full_page_is_an_error_and_not_the_end(self) -> None:
+        full = json.dumps([{}] * 100).encode()
+
+        with self.assertRaisesRegex(ValueError, "empty body"):
+            self.list_with(full, b"")
+
+    def test_a_first_body_that_is_no_list_is_an_error_even_where_empty_is_allowed(self) -> None:
+        for other, message in ((b"null", "null"), (b"{}", "not a list")):
+            with self.subTest(body=other):
+                with self.assertRaisesRegex(ValueError, message):
+                    self.list_with(other)
+
+    def test_a_response_that_is_not_a_list_is_an_error_and_not_the_end(self) -> None:
+        full = json.dumps([{}] * 100).encode()
+
+        for other in (b"{}", b'""', b'{"message": "no"}'):
+            with self.subTest(body=other):
+                with self.assertRaisesRegex(ValueError, "not a list"):
+                    self.list_with(full, other)
+
+
 class LevelTest(unittest.TestCase):
     def eight_active_days(self) -> list[tuple[date, int]]:
         return [(FIRST_SUNDAY + timedelta(days=index), count) for index, count in enumerate([0, 0, 1, 2, 3, 4, 5, 6, 7, 8])]
 
     def test_the_limits_are_the_quartiles_of_the_active_days(self) -> None:
         self.assertEqual([3, 5, 7], activity.level_thresholds(self.eight_active_days()))
+
+    def test_each_limit_sits_at_its_own_quarter_of_the_active_days(self) -> None:
+        days = [(FIRST_SUNDAY + timedelta(days=count), count) for count in range(1, 101)]
+
+        self.assertEqual([26, 51, 76], activity.level_thresholds(days))
 
     def test_a_count_moves_up_a_level_only_when_it_exceeds_a_limit(self) -> None:
         thresholds = activity.level_thresholds(self.eight_active_days())
@@ -241,17 +306,17 @@ class RenderTest(unittest.TestCase):
 
         self.assertEqual(365 + legend_squares, output.count("<rect "))
 
-    def test_month_label_that_follows_the_first_one_too_closely_is_left_out(self) -> None:
-        # The calendar starts on the last Sunday of November, so December begins one column later.
-        start = date(2025, 11, 30)
-        days = [(start + timedelta(days=offset), 0) for offset in range(365)]
-        output = activity.render_heatmap(activity.Calendar(0, days))
+    def test_a_month_label_needs_three_columns_after_the_label_before_it(self) -> None:
         names = "Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec"
-        labels = re.findall(rf'class="axis" x="\d+" y="12">({names})</text>', output)
+        # Each calendar starts in November, and December begins that many columns later.
+        for start, columns_apart, shown in ((date(2025, 11, 30), 1, False), (date(2025, 11, 23), 2, False), (date(2025, 11, 16), 3, True)):
+            days = [(start + timedelta(days=offset), 0) for offset in range(365)]
+            output = activity.render_heatmap(activity.Calendar(0, days))
+            labels = re.findall(rf'class="axis" x="\d+" y="12">({names})</text>', output)
 
-        self.assertEqual("Nov", labels[0])
-        self.assertEqual("Jan", labels[1])
-        self.assertNotIn("Dec", labels)
+            with self.subTest(columns_apart=columns_apart):
+                self.assertEqual("Nov", labels[0])
+                self.assertEqual(shown, labels[1] == "Dec")
 
     def test_month_labels_keep_clear_of_the_right_edge(self) -> None:
         output = activity.render_heatmap(support.sample_activity().calendar)

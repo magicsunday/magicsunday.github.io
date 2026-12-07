@@ -201,6 +201,26 @@ class LanguageSharesTest(unittest.TestCase):
         self.assertEqual([], activity.language_shares({}))
 
 
+class ApiListTest(unittest.TestCase):
+    def list_with(self, *bodies: bytes) -> list[dict[str, Any]]:
+        with mock.patch.object(activity, "http_get", mock.MagicMock(side_effect=bodies)):
+            return activity.api_list("/items", None)
+
+    def test_an_empty_body_after_a_full_page_is_an_error_and_not_the_end(self) -> None:
+        full = json.dumps([{}] * 100).encode()
+
+        with self.assertRaisesRegex(ValueError, "empty body"):
+            self.list_with(full, b"")
+
+    def test_a_response_that_is_not_a_list_is_an_error_and_not_the_end(self) -> None:
+        full = json.dumps([{}] * 100).encode()
+
+        for other in (b"{}", b'""', b'{"message": "no"}'):
+            with self.subTest(body=other):
+                with self.assertRaisesRegex(ValueError, "not a list"):
+                    self.list_with(full, other)
+
+
 class LevelTest(unittest.TestCase):
     def eight_active_days(self) -> list[tuple[date, int]]:
         return [(FIRST_SUNDAY + timedelta(days=index), count) for index, count in enumerate([0, 0, 1, 2, 3, 4, 5, 6, 7, 8])]

@@ -81,7 +81,7 @@ def api_get(path: str, token: str | None) -> Any:
 
 
 def api_list(path: str, token: str | None, allow_empty_body: bool = True) -> list[dict[str, Any]]:
-    """Return every item of a paginated list endpoint, where an empty body counts as an empty page only if allowed."""
+    """Return every item of a paginated list endpoint, where an empty first body counts as an empty list only if allowed."""
     separator = "&" if "?" in path else "?"
     items: list[dict[str, Any]] = []
     page = 1
@@ -89,9 +89,12 @@ def api_list(path: str, token: str | None, allow_empty_body: bool = True) -> lis
     while True:
         batch = api_get(f"{path}{separator}per_page=100&page={page}", token)
         if batch is None:
-            if not allow_empty_body:
+            if page > 1 or not allow_empty_body:
                 raise ValueError(f"The API answered {path} with an empty body.")
             batch = []
+
+        if not isinstance(batch, list):
+            raise ValueError(f"The API answered {path} with something that is not a list.")
 
         items.extend(batch)
 

@@ -114,8 +114,13 @@ class GraphMarkup(HTMLParser):
         if "data-date" in attributes:
             day, cell_id = attributes["data-date"], attributes.get("id", "")
 
+            try:
+                readable = date.fromisoformat(day).isoformat() == day
+            except ValueError:
+                readable = False
+
             # A cell that carries a date but no readable date or id would leave a hole in the year.
-            if re.fullmatch(r"\d{4}-\d{2}-\d{2}", day) is None or not cell_id:
+            if not readable or not cell_id:
                 raise RuntimeError("The contribution graph markup has changed, a day cell has no readable date or id.")
 
             self.cells[cell_id] = day

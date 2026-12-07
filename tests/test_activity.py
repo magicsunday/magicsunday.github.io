@@ -77,7 +77,7 @@ class ParseContributionGraphTest(unittest.TestCase):
         day = FIRST_SUNDAY + timedelta(days=3)
         markup = support.graph_markup({}, total=0)
 
-        for unreadable in ("", "abc", "2025-1-1"):
+        for unreadable in ("", "abc", "2025-1-1", "20251210", "2025-13-01", "2025-02-30"):
             broken = markup.replace(f'data-date="{day.isoformat()}"', f'data-date="{unreadable}"')
 
             with self.subTest(date=unreadable):

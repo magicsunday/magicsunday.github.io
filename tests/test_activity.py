@@ -229,6 +229,12 @@ class ApiListTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "empty body"):
             self.list_with(full, b"")
 
+    def test_a_first_body_that_is_no_list_is_an_error_even_where_empty_is_allowed(self) -> None:
+        for other, message in ((b"null", "null"), (b"{}", "not a list")):
+            with self.subTest(body=other):
+                with self.assertRaisesRegex(ValueError, message):
+                    self.list_with(other)
+
     def test_a_response_that_is_not_a_list_is_an_error_and_not_the_end(self) -> None:
         full = json.dumps([{}] * 100).encode()
 

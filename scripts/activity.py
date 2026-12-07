@@ -70,14 +70,21 @@ def http_get(url: str, headers: dict[str, str]) -> bytes:
 
 
 def api_get(path: str, token: str | None) -> Any:
-    """Return the decoded JSON of an API path, or None for an empty body such as an empty repository."""
+    """Return the decoded JSON of an API path, or None for an empty body such as an empty repository, never for a null."""
     headers = {"Accept": "application/vnd.github+json"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
 
     body = http_get(f"{API}{path}", headers)
 
-    return json.loads(body) if body else None
+    if not body:
+        return None
+
+    value = json.loads(body)
+    if value is None:
+        raise ValueError(f"The API answered {path} with null.")
+
+    return value
 
 
 def api_list(path: str, token: str | None, allow_empty_body: bool = True) -> list[dict[str, Any]]:

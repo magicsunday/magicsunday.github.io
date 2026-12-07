@@ -21,7 +21,7 @@ MAX_DESCRIPTION = 160
 
 def fetch_repositories(owner: str, token: str | None) -> list[dict[str, Any]]:
     """Return every public repository of the owner, following the pagination."""
-    return api_list(f"/users/{owner}/repos?type=owner", token)
+    return api_list(f"/users/{owner}/repos?type=owner", token, allow_empty_body=False)
 
 
 def clean_description(text: str) -> str:

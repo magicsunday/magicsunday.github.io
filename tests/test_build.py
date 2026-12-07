@@ -192,6 +192,17 @@ class FetchRepositoriesTest(unittest.TestCase):
         self.assertEqual(99, len(result))
         self.assertEqual(1, opened.call_count)
 
+    def test_an_empty_body_is_an_error_and_does_not_end_the_listing(self) -> None:
+        full = [{"name": f"r{index}"} for index in range(100)]
+        empty = mock.MagicMock()
+        empty.__enter__.return_value = io.StringIO("")
+
+        for pages in ([empty], [self.response(full), empty]):
+            with self.subTest(pages=len(pages)):
+                with mock.patch.object(urllib.request, "urlopen", side_effect=pages):
+                    with self.assertRaisesRegex(ValueError, "empty body"):
+                        build.fetch_repositories("owner", None)
+
     def test_only_owned_repositories_are_requested(self) -> None:
         with mock.patch.object(urllib.request, "urlopen", side_effect=[self.response([])]) as opened:
             build.fetch_repositories("owner", None)

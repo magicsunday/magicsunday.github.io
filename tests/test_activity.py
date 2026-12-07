@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import re
-import time
+import signal
 import unittest
 import urllib.error
 import xml.dom.minidom
@@ -113,14 +113,20 @@ class ParseContributionGraphTest(unittest.TestCase):
             "digits and commas": "1," * repeats,
         }
 
+        # The timer interrupts a scan that stalls, so a slow parser fails within the limit and does not run on for minutes.
+        def interrupt(signal_number: int, frame: object) -> None:
+            raise AssertionError("the parser did not finish within the limit")
+
+        self.addCleanup(signal.signal, signal.SIGALRM, signal.signal(signal.SIGALRM, interrupt))
+
         for name, markup in shapes.items():
             with self.subTest(shape=name):
-                started = time.monotonic()
-
-                with self.assertRaises(RuntimeError):
-                    activity.parse_contribution_graph(markup)
-
-                self.assertLess(time.monotonic() - started, 5)
+                signal.setitimer(signal.ITIMER_REAL, 5)
+                try:
+                    with self.assertRaises(RuntimeError):
+                        activity.parse_contribution_graph(markup)
+                finally:
+                    signal.setitimer(signal.ITIMER_REAL, 0)
 
     def test_missing_header_is_an_error_and_not_a_zero(self) -> None:
         with self.assertRaises(RuntimeError):

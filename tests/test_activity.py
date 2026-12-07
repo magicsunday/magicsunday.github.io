@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+import signal
 import unittest
 import urllib.error
 import xml.dom.minidom
@@ -41,6 +42,91 @@ class ParseContributionGraphTest(unittest.TestCase):
         parsed = activity.parse_contribution_graph(f"<h2>0 contributions in the last year</h2><table>{shuffled}</table>{tips}")
 
         self.assertEqual([day for day, _ in parsed.days], sorted(day for day, _ in parsed.days))
+
+    def test_a_cell_with_its_attributes_in_another_order_still_counts(self) -> None:
+        busy = FIRST_SUNDAY + timedelta(days=3)
+        markup = support.graph_markup({busy: 482}, total=482)
+        original = re.search(rf'<td data-ix="3" data-date="{busy.isoformat()}" id="([^"]+)" data-level="0">', markup)
+        reordered = markup.replace(
+            original.group(0), f'<td id="{original.group(1)}" data-level="0" data-date="{busy.isoformat()}" data-ix="3">'
+        )
+
+        parsed = activity.parse_contribution_graph(reordered)
+
+        self.assertEqual(365, len(parsed.days))
+        self.assertEqual(482, dict(parsed.days)[busy])
+
+    def test_a_dated_cell_without_an_id_is_an_error_and_not_a_missing_day(self) -> None:
+        day = FIRST_SUNDAY + timedelta(days=3)
+        markup = support.graph_markup({}, total=0)
+        without_id = re.sub(rf'(<td data-ix="3" data-date="{day.isoformat()}") id="[^"]+"', r"\1", markup)
+
+        self.assertNotEqual(markup, without_id)
+        with self.assertRaises(RuntimeError):
+            activity.parse_contribution_graph(without_id)
+
+    def test_an_attribute_that_only_ends_in_id_is_not_taken_for_the_id(self) -> None:
+        day = FIRST_SUNDAY + timedelta(days=3)
+        markup = support.graph_markup({day: 5}, total=5)
+        decoy = markup.replace(f'data-date="{day.isoformat()}" id=', f'data-date="{day.isoformat()}" data-id="decoy" id=')
+
+        self.assertNotEqual(markup, decoy)
+        self.assertEqual(5, dict(activity.parse_contribution_graph(decoy).days)[day])
+
+    def test_a_cell_with_an_unreadable_date_is_an_error_and_not_a_missing_day(self) -> None:
+        day = FIRST_SUNDAY + timedelta(days=3)
+        markup = support.graph_markup({}, total=0)
+
+        for unreadable in ("", "abc", "2025-1-1", "20251210", "2025-13-01", "2025-02-30"):
+            broken = markup.replace(f'data-date="{day.isoformat()}"', f'data-date="{unreadable}"')
+
+            with self.subTest(date=unreadable):
+                self.assertNotEqual(markup, broken)
+                with self.assertRaises(RuntimeError):
+                    activity.parse_contribution_graph(broken)
+
+    def test_a_tooltip_without_a_target_is_ignored(self) -> None:
+        busy = FIRST_SUNDAY + timedelta(days=3)
+        markup = support.graph_markup({busy: 482}, total=482) + "<tool-tip>Stray note.</tool-tip>"
+
+        self.assertEqual(482, dict(activity.parse_contribution_graph(markup).days)[busy])
+
+    def test_a_tooltip_that_is_never_closed_is_an_error_and_not_a_quiet_day(self) -> None:
+        busy = FIRST_SUNDAY + timedelta(days=3)
+        markup = support.graph_markup({busy: 482}, total=482)
+        unclosed = markup.replace("</tool-tip>", "", 1)
+
+        self.assertNotEqual(markup, unclosed)
+        with self.assertRaises(RuntimeError):
+            activity.parse_contribution_graph(unclosed)
+
+    def test_broken_markup_does_not_stall_the_parser(self) -> None:
+        repeats = 60000
+        shapes = {
+            "tag openers": "<a " * repeats,
+            "tooltip openers": "<tool-tip " * repeats,
+            "unterminated tag with many dates": "<a " + 'data-date="1" ' * repeats,
+            "closed tag with many dates": "<a " + 'data-date="1" ' * repeats + ">",
+            "unterminated tooltip with many targets": "<tool-tip " + 'for="x" ' * repeats,
+            "closed tooltip with many targets": "<tool-tip " + 'for="x" ' * repeats + ">",
+            "hyphenated tag name": "<" + "a-" * repeats,
+            "digits and commas": "1," * repeats,
+        }
+
+        # The timer interrupts a scan that stalls, so a slow parser fails within the limit and does not run on for minutes.
+        def interrupt(signal_number: int, frame: object) -> None:
+            raise AssertionError("the parser did not finish within the limit")
+
+        self.addCleanup(signal.signal, signal.SIGALRM, signal.signal(signal.SIGALRM, interrupt))
+
+        for name, markup in shapes.items():
+            with self.subTest(shape=name):
+                signal.setitimer(signal.ITIMER_REAL, 5)
+                try:
+                    with self.assertRaises(RuntimeError):
+                        activity.parse_contribution_graph(markup)
+                finally:
+                    signal.setitimer(signal.ITIMER_REAL, 0)
 
     def test_missing_header_is_an_error_and_not_a_zero(self) -> None:
         with self.assertRaises(RuntimeError):

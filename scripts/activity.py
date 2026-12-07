@@ -9,6 +9,7 @@ import urllib.request
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from html.parser import HTMLParser
 from typing import Any
 
 API = "https://api.github.com"
@@ -95,11 +96,55 @@ def api_list(path: str, token: str | None) -> list[dict[str, Any]]:
         page += 1
 
 
+class GraphMarkup(HTMLParser):
+    """Collect the day cells and the tooltips of the public contribution graph markup."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.cells: dict[str, str] = {}
+        self.tips: dict[str, str] = {}
+        self.target: str | None = None
+        self.text: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attributes: dict[str, str] = {}
+        for name, value in attrs:
+            attributes.setdefault(name, value or "")
+
+        if "data-date" in attributes:
+            day, cell_id = attributes["data-date"], attributes.get("id", "")
+
+            try:
+                readable = date.fromisoformat(day).isoformat() == day
+            except ValueError:
+                readable = False
+
+            # A cell that carries a date but no readable date or id would leave a hole in the year.
+            if not readable or not cell_id:
+                raise RuntimeError("The contribution graph markup has changed, a day cell has no readable date or id.")
+
+            self.cells[cell_id] = day
+
+        if tag == "tool-tip" and attributes.get("for"):
+            self.target, self.text = attributes["for"], []
+
+    def handle_data(self, data: str) -> None:
+        if self.target is not None:
+            self.text.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "tool-tip" and self.target is not None:
+            self.tips[self.target] = "".join(self.text)
+            self.target = None
+
+
 def parse_contribution_graph(markup: str) -> Calendar:
     """Read the header total and the daily counts out of the public contribution graph markup."""
-    cells = {match.group(2): match.group(1) for match in re.finditer(r'data-date="([0-9-]+)"[^>]*id="([^"]+)"', markup)}
-    tips = {match.group(1): match.group(2) for match in re.finditer(r'<tool-tip[^>]*for="([^"]+)"[^>]*>([^<]*)<', markup)}
-    header = re.search(r"([\d,]+)\s+contributions\s+in the last year", markup)
+    graph = GraphMarkup()
+    graph.feed(markup)
+    graph.close()
+    cells, tips = graph.cells, graph.tips
+    header = re.search(r"(?<![\d,])([\d,]+)\s+contributions\s+in the last year", markup)
 
     if header is None or len(cells) < MIN_GRAPH_DAYS:
         raise RuntimeError("The contribution graph markup has changed, no total or too few days found.")
